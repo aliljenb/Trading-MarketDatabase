@@ -1,33 +1,36 @@
 # Product
 
-> Fill this in when starting a new project from this template. Keep it
-> current — the agent reads this to understand *what* is being built and
-> *why*, so requirements and design stay aligned with actual product
-> intent instead of being invented per-feature.
+A local Market Database that provides price data to internal trading apps and is in sync with the central `TradingItemStore`.
+The Market Database subscribes to the `TradingItemStore` and is synced by a bot that can be triggered manually or by cron.
+Price data is retrieved by the `tis-client`'s API, which also manage the subscription to the `TradingItemStore`.
 
 ## Vision
 
-<!-- One or two sentences: what does this product do, for whom? -->
+A trader can develop their own application and get price data locally from the Market Database without having to make
+API calls to an external data provider.
 
 ## Problem
 
-<!-- What problem does this solve? What happens today without it? -->
+A trader might have multiple apps that would exhaust the quota to an external data provider if all apps were to call the external API. 
 
 ## Target users
 
-<!-- Who uses this, and in what role/context? -->
+A trader with multiple apps and the need for price data.
 
 ## Goals
 
-<!-- What this product must achieve to be considered successful. -->
+The data from the Market Database shall be in sync with the `TradingItemStore` and be able to be trusted with correct data.
+`TradingItemStore`'s external provider API shall not be exhausted.
+The apps shall use the `tis-client` library to fetch price data from the `TradingItemStore` and to manage 
+its subscription to the `TradingItemStore`.
 
 ## Non-goals
 
-<!-- Explicitly out of scope, so features don't scope-creep into these. -->
+The Market Database shall NOT use any other external API than `TradingItemStore` to fetch price data.
 
 ## Success metrics
 
-<!-- How "working" will be measured, if known. -->
+The Market Database syncs with the `TradingItemStore` efficiently, i.e. only transfer diffs from the `TradingItemStore` when possible.
 
 ## Glossary
 
