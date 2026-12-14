@@ -1,0 +1,11 @@
+[project]
+name = "Trading-MarketDatabase"
+version = "0.1.0"
+
+[project.optional-dependencies]
+dev = ["pytest"]
+
+[tool.pytest.ini_options]
+markers = [
+    "smoke: marks a test as a smoke test",
+]
