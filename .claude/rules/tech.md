@@ -25,7 +25,7 @@
 
 | Package | Purpose |
 |---------|---------|
-|         |         |
+| PyQt6   | Desktop GUI toolkit |
 
 ## Decision log
 
