@@ -3,105 +3,270 @@
 ## Status
 
 - [x] Draft
-- [ ] In Review
-- [ ] Approved
+- [x] In Review
+- [x] Approved
 
 ## Introduction
 
 The Market Database only holds price data for the trading items it is
-subscribed to in the `TradingItemStore`. This feature lets a trader manage
-that subscription — list, add and remove subscribed trading items — from a
-desktop app built in this repository (`frontend/`). All communication with
-the `TradingItemStore` goes through the `tis-client` library. Syncing price
-data for subscribed items is a separate feature and out of scope here.
+subscribed to in the `TradingItemStore`. Trading items are identified by
+their **EODHD code** (`<SYMBOL>.<EXCHANGE>`, e.g. `AAPL.US`, `MSFT.US`,
+`VOLV-B.ST`). This feature gives a trader a simple desktop app, built in
+this repository (`frontend/`), to manage the Market Database's internal
+list of EODHD codes (a table in its MySQL database) together with the
+Market Database's subscription in the `TradingItemStore`: bulk-adding
+codes from a CSV file, adding and deleting single codes, and viewing and
+triggering the `TradingItemStore` sync. All communication with the
+`TradingItemStore` goes through the `tis-client` library. How a sync run
+transfers price data is a separate feature (`store-sync-integration`); this
+feature only shows its status and lets the trader start it.
+
+## Definitions used below
+
+- **Normalise**: trim surrounding whitespace and convert to uppercase
+  (` volv-b.st ` → `VOLV-B.ST`). The normalised code is what is validated,
+  stored and displayed.
+- **Well-formed code**: a normalised code matching
+  `^[A-Z0-9_-]+\.[A-Z]+$` — a symbol of one or more `A–Z`, `0–9`, `-`,
+  `_`; exactly one `.`; and an exchange code of one or more `A–Z`. Examples
+  that are well-formed: `AAPL.US`, `VOLV-B.ST`, `GSPC.INDX`, `0700.HK`,
+  `BTC-USD.CC`, `EURUSD.FOREX`. Examples that are malformed: `AAPL`,
+  `BRK.B.US`, `AAPL.`, `.US`, `AAPL.U1`.
+- **Known code**: a well-formed code that a read-only `tis-client` lookup
+  confirms exists in the `TradingItemStore`. The lookup never changes any
+  subscription.
+- **Internal list**: the set of EODHD codes stored in the Market Database's
+  MySQL table. Each code appears at most once.
 
 ## User stories
 
-### Story 1: View subscribed trading items
+### Group A — Viewing the internal list
 
-> As a **trader**, I want to **see which trading items the Market Database is
+#### Story 1: View the internal list of EODHD codes
+
+> As a **trader**, I want to **see the EODHD codes the Market Database is
 > subscribed to**, so that **I know which price data my apps can rely on**.
 
 **Acceptance criteria:**
 
-- [ ] The desktop app shows a list of all currently subscribed trading items,
-      identified by their ticker/symbol.
-- [ ] The list is sorted alphabetically by ticker/symbol.
-- [ ] When no trading items are subscribed, the app shows an empty-state
-      message instead of an empty list.
-- [ ] The list reflects the persisted subscription: after restarting the
-      Market Database and the desktop app, the same items are shown.
+- [ ] The desktop app shows every EODHD code in the internal list, sorted
+      alphabetically, each exactly once.
+- [ ] When the internal list is empty, the app shows an empty-state message
+      instead of an empty table.
+- [ ] The list reflects the persisted internal list: after restarting the
+      Market Database and the desktop app, the same codes are shown.
+- [ ] Viewing the list reads from the Market Database only and works when
+      the `TradingItemStore` is unreachable.
 
-### Story 2: Subscribe to a trading item
+### Group B — Adding EODHD codes
 
-> As a **trader**, I want to **add a trading item to the subscription**, so
-> that **the Market Database will hold its price data for my apps**.
+#### Story 2: Submit a CSV file of EODHD codes
+
+> As a **trader**, I want to **submit a CSV file with the EODHD codes I want
+> to follow**, so that **I can subscribe to many trading items in one
+> action**.
 
 **Acceptance criteria:**
 
-- [ ] The trader can enter a ticker/symbol in the desktop app and submit it
-      to subscribe.
-- [ ] Input is trimmed of surrounding whitespace and normalised to
-      uppercase before validation (e.g. ` aapl ` is treated as `AAPL`);
-      the normalised ticker/symbol is what is stored and displayed.
-- [ ] Before subscribing, the ticker/symbol is validated with a read-only
-      `tis-client` lookup that does not change any subscription; an item
-      unknown to the `TradingItemStore` is rejected with an error message
-      naming the item, and neither the `TradingItemStore` nor the Market
-      Database subscription is changed.
-- [ ] On success, the item is subscribed in the `TradingItemStore` via
-      `tis-client`, persisted in the Market Database, and appears in the list
-      without a manual refresh.
-- [ ] Subscribing to an already-subscribed item (after normalisation)
-      succeeds as a no-op: no error is shown, and the item appears exactly
-      once in the list.
+- [ ] The trader can choose a local file in the desktop app and submit it.
+- [ ] The file is read as UTF-8 text with one EODHD code per line
+      (`\n` or `\r\n` line endings). A leading UTF-8 byte-order mark is
+      ignored. Each line has one pair of surrounding double quotes removed
+      if present (`"AAPL.US"` → `AAPL.US`) and is then normalised; blank
+      lines are ignored; duplicate codes within the file are treated as one.
+      Lines with more than one column (e.g. `AAPL.US,Apple`) are not split
+      and end up as "Rejected – malformed".
+- [ ] A file that is not readable as UTF-8 text, or contains no non-blank
+      lines, is rejected with an error message and nothing is changed.
+- [ ] A file with more than 2,000 distinct codes (after normalisation and
+      de-duplication, counting every distinct non-blank line) is rejected
+      before any code is processed, with an error message stating the
+      limit; nothing is changed.
+- [ ] Each distinct code in the file ends up in exactly one outcome
+      category, shown to the trader in a summary after submission:
+  - **Added** — new, known, and successfully subscribed (see Story 4);
+  - **Already present** — already in the internal list; nothing done;
+  - **Rejected – malformed** — not a well-formed code (a header line such
+    as `code` lands here);
+  - **Rejected – unknown** — well-formed, and the `TradingItemStore`
+    lookup answered that the code does not exist;
+  - **Failed** — any `TradingItemStore` or Market Database error while
+    looking up, subscribing or storing the code (including the
+    `TradingItemStore` being unreachable or timing out). A failed code is
+    not in the internal list and can be resubmitted.
+- [ ] While the file is processed, the desktop app shows progress as
+      "_n_ of _N_ codes processed", updated at least every 2 seconds, and
+      the rest of the app stays usable.
+- [ ] If the desktop app is closed while a file is being processed,
+      processing stops: codes already "Added" stay added (and subscribed in
+      the `TradingItemStore`), and unprocessed codes are not added.
+      Resubmitting the same file then processes only the remaining codes
+      (the others are reported "Already present").
+- [ ] The summary shows the count per category and lists the codes in
+      every category except "Already present", which shows a count only.
+- [ ] Only codes in the **Added** category are written to the internal list;
+      rejected and failed codes are not.
+- [ ] Submitting a file never deletes or alters any code already in the
+      internal list, including codes not present in the file.
+- [ ] Submitting the same file twice in a row results, on the second
+      submission, in every valid code being reported as "Already present"
+      and no change to the internal list or the `TradingItemStore`.
+- [ ] After the submission completes, the list (Story 1) shows the added
+      codes without a manual refresh.
+
+#### Story 3: Manually add a single EODHD code
+
+> As a **trader**, I want to **type in a single EODHD code and add it**, so
+> that **I can follow one more trading item without preparing a file**.
+
+**Acceptance criteria:**
+
+- [ ] The trader can enter a code in the desktop app and submit it.
 - [ ] Empty or whitespace-only input is rejected in the desktop app without
-      calling the `TradingItemStore`.
+      calling the Market Database backend or the `TradingItemStore`.
+- [ ] A code that is not well-formed is rejected with an error message
+      naming the code, without calling the `TradingItemStore`.
+- [ ] A well-formed code that the `TradingItemStore` lookup answers does
+      not exist is rejected with an error message naming the code; neither
+      the internal list nor the `TradingItemStore` subscription is changed.
+- [ ] If the lookup fails (the `TradingItemStore` is unreachable, times out
+      or returns an error), the app shows an error message naming the code
+      and saying it could not be checked; nothing is changed.
+- [ ] A known code not yet in the internal list is subscribed per Story 4
+      and appears in the list without a manual refresh.
+- [ ] Adding a code already in the internal list (after normalisation)
+      succeeds as a no-op: an informational message says it is already
+      present, and the code appears exactly once in the list.
 
-### Story 3: Unsubscribe from a trading item
+#### Story 4: Adding a code keeps the internal list and the TradingItemStore consistent
 
-> As a **trader**, I want to **remove a trading item from the subscription**,
-> so that **the Market Database stops holding data I no longer need**.
-
-**Acceptance criteria:**
-
-- [ ] The trader can choose to unsubscribe from any item in the list.
-- [ ] Because unsubscribing deletes data, the desktop app asks the trader to
-      confirm before proceeding; cancelling leaves everything unchanged.
-- [ ] On confirmation, the item is unsubscribed in the `TradingItemStore` via
-      `tis-client`, removed from the Market Database's subscription, and all
-      of its locally stored price data is deleted.
-- [ ] After unsubscribing, the item no longer appears in the list, and the
-      Market Database returns no price data for it.
-- [ ] Unsubscribing from an item that is not subscribed succeeds as a no-op:
-      no error is returned and no data is changed.
-
-### Story 4: Consistency when the TradingItemStore is unavailable
-
-> As a **trader**, I want **subscription changes to either fully succeed or
-> fully fail**, so that **the Market Database and the `TradingItemStore`
-> never disagree about what is subscribed**.
+> As a **trader**, I want **every added code to be subscribed in the
+> `TradingItemStore` before it counts as added**, so that **a code in the
+> internal list is always backed by a `TradingItemStore` subscription**.
 
 **Acceptance criteria:**
 
-- [ ] If the `TradingItemStore` cannot be reached or returns an error during
-      subscribe or unsubscribe, the desktop app shows an error message and
-      the Market Database's subscription and price data are left unchanged.
-- [ ] A failed unsubscribe never deletes local price data.
-- [ ] Viewing the subscribed list (Story 1) works from the Market Database
-      alone and does not require the `TradingItemStore` to be reachable.
+- [ ] For each code being added (from a CSV file or manually), the code is
+      first subscribed in the `TradingItemStore` via `tis-client`, and only
+      if that succeeds is it written to the internal list. A code is never
+      in the internal list without having been subscribed.
+- [ ] If the `TradingItemStore` is unreachable or returns an error for a
+      code, that code is not written to the internal list and is reported
+      as failed (CSV: "Failed" category; manual add: error message naming
+      the code); other codes in the same CSV submission are unaffected.
+- [ ] If the `TradingItemStore` subscription succeeds but writing the code
+      to the internal list fails, the code is reported as failed in the
+      same way. The code then stays subscribed in the `TradingItemStore`
+      only until the trader retries; it is not rolled back.
+- [ ] Subscribing a code that the `TradingItemStore` already reports as
+      subscribed is treated as success, so retrying a failed add (manually
+      or by resubmitting a file) completes it: after a successful retry the
+      code is in the internal list exactly once.
+- [ ] Resubmitting a code that previously failed is processed as a new code
+      (no leftover state blocks it).
+
+### Group C — Deleting EODHD codes
+
+#### Story 5: Delete an EODHD code
+
+> As a **trader**, I want to **delete an EODHD code from the list**, so that
+> **the Market Database stops subscribing to and holding data I no longer
+> need**.
+
+**Acceptance criteria:**
+
+- [ ] The trader can choose to delete any code shown in the list, one code
+      per action.
+- [ ] Because deleting removes price data, the desktop app asks the trader
+      to confirm, naming the code; cancelling leaves everything unchanged.
+- [ ] On confirmation, the code is unsubscribed in the `TradingItemStore`
+      via `tis-client`; only if that succeeds is the code removed from the
+      internal list and all of its locally stored price data deleted.
+- [ ] If the `TradingItemStore` is unreachable or returns an error, the app
+      shows an error message naming the code, and the internal list and the
+      code's price data are left unchanged.
+- [ ] Unsubscribing a code that the `TradingItemStore` already reports as
+      not subscribed is treated as success, and the local removal goes
+      ahead.
+- [ ] If the `TradingItemStore` unsubscribe succeeds but removing the code
+      or its price data from the Market Database fails, the app shows an
+      error message naming the code and the code stays in the list (with
+      any price data not yet deleted). The `TradingItemStore` change is not
+      rolled back. Deleting the same code again completes the removal.
+- [ ] Removing a code from the internal list and deleting its price data
+      succeed or fail together: after any delete attempt, the code either
+      is still in the list, or is gone from the list with no price data
+      left for it.
+- [ ] While a sync run is `running` (Story 6), deleting a code is not
+      possible: the delete control is disabled and a delete request is
+      rejected with a message saying a sync is in progress. This prevents
+      the sync from writing price data back for a deleted code.
+- [ ] After a successful delete, the code no longer appears in the list and
+      the Market Database returns no price data for it.
+- [ ] Deleting a code that is not in the internal list (e.g. deleted
+      concurrently) succeeds as a no-op: no error and no data changed.
+
+### Group D — TradingItemStore sync
+
+#### Story 6: View the TradingItemStore sync status
+
+> As a **trader**, I want to **see the status of the `TradingItemStore`
+> sync**, so that **I know whether the price data my apps read is up to
+> date**.
+
+**Acceptance criteria:**
+
+- [ ] The desktop app shows, for the most recent sync run: its state
+      (`running`, `succeeded` or `failed`), its start time, its end time
+      (when finished), and how it was triggered (`manual` or `cron`).
+- [ ] For a failed run, the error message recorded for that run is shown.
+- [ ] When no sync has ever run, the app shows "Never synced" instead of
+      run details.
+- [ ] Times are shown in the trader's local time zone.
+- [ ] The status is read from the Market Database only and is shown even
+      when the `TradingItemStore` is unreachable.
+- [ ] While a run is `running`, the status refreshes automatically (at
+      least every 10 seconds) until it finishes, without a manual refresh.
+
+#### Story 7: Trigger a sync manually
+
+> As a **trader**, I want to **start a `TradingItemStore` sync from the
+> desktop app**, so that **I can get fresh price data without waiting for
+> the cron schedule**.
+
+**Acceptance criteria:**
+
+- [ ] The desktop app has a control to start a sync; using it starts a sync
+      run recorded with trigger `manual`, and the status (Story 6) changes
+      to `running`.
+- [ ] While a sync run is `running` (whether started manually or by cron),
+      the control is disabled and a request to start another run is
+      rejected; at most one sync run is in progress at a time.
+- [ ] The control returns immediately; the trader can keep using the rest
+      of the app while the sync runs.
 
 ## Out of scope
 
-- Syncing price data for subscribed items (manual or cron bot) — separate
-  feature.
+- How a sync run transfers price data (diffs, scheduling the cron bot) —
+  covered by `store-sync-integration`. This feature depends on that feature
+  recording sync-run state, start/end time, trigger and error message.
+- Per-code sync details (e.g. latest price date per code) and sync history
+  beyond the most recent run.
+- Reconciling the internal list with the `TradingItemStore` subscription:
+  codes subscribed in the `TradingItemStore` but not in the internal list
+  (pre-existing, or left after a failed add that was never retried) are
+  not detected, imported or unsubscribed.
+- Rolling back a `TradingItemStore` change when the following Market
+  Database step fails; recovery is by retrying the same action.
+- Multi-column CSV files; only one code per line is supported.
+- Exporting the internal list to a CSV file.
+- Replacing the internal list from a CSV file (a submission never deletes).
+- Bulk delete of multiple codes in one action.
+- Searching/browsing the `TradingItemStore` catalogue.
 - Subscribing by time interval/granularity; the unit of subscription is the
-  trading item only.
-- Subscribing to the whole `TradingItemStore` without item selection.
-- Searching/browsing the `TradingItemStore` catalogue for items.
-- Bulk subscribe/unsubscribe of multiple items in one action.
-- Subscription management by internal trading apps or a CLI; only the desktop
-  app manages the subscription.
+  EODHD code.
+- Subscription management by internal trading apps or a CLI; only the
+  desktop app manages the internal list.
 - Authentication/multi-user access control.
 - Any external data source other than the `TradingItemStore`.
 
