@@ -1,0 +1,7 @@
+As a trader, I want a simple desktop app where I can submit a CSV file with the Trading Items I want to follow.
+The Trading Items CSV file consists of a list EODHD codes, e.g. AAPL.US, MSFT.US, VOLV-B.ST, and so on, separated by new line.
+When the list is submitted, the app compares with its internal list (table in a MySQL database) of EODHD codes and adds only new ones to the internal list.
+New EODHD codes shall be added to the app's subscription to the TradingItemStore.
+When the list is submitted, the app never deletes any EODHD codes.
+As a trader, I want to be able to see a list of the app's EODHD codes and be able to delete EODHD codes and manually add new ones.
+As a trader, I want to be able to see the status of the TradingItemStore sync.

@@ -64,10 +64,13 @@
 │   │   │   ├── queries.py          # read use cases
 │   │   │   └── dto.py              # data transfer objects crossing the boundary
 │   ├── infrastructure/             # everything that talks to the outside world
-│   │   ├── db/                     # ORM models, migrations, session management
-│   │   └── repositories/           # concrete repo implementations — the "adapters"
-│   └── api/                        # FastAPI routers, request/response schemas, DI wiring
-│       └── cli/                    # command-line entrypoints (e.g. cron bots) — driving adapters
+│   │   ├── db/                     # DB connections, schema creation, session management
+│   │   ├── repositories/           # concrete repo implementations — the "adapters"
+│   │   └── tis/                    # adapters over tis-client (TradingItemStore, sink, lock)
+│   └── api/                        # driving adapters and DI wiring (composition roots)
+│       ├── cli/                    # command-line entrypoints (e.g. cron bots)
+│       └── desktop/                # PySide6 desktop app: views, presenters, composition root
+│                                   #   (run with `python -m market_database.api.desktop`)
 ├── tests/
 ├── .gitignore
 ├── pyproject.toml
@@ -77,7 +80,12 @@
 ## Conventions
 
 - All backend source code lives under `src/<python_module>/`
-- All frontend source code lives under `frontend/src`
+- All web frontend source code lives under `frontend/src`
+- The native desktop UI (PySide6) is Python and lives under
+  `src/<python_module>/api/desktop/`, not `frontend/`. It follows the same
+  container/presentation split as `frontend.md`: presenters
+  (`*_presenter.py`) hold state and call use cases, views (`*_view.py`)
+  only render and emit signals
 - Frontend containers (data/state) are separated from presentational
   components (rendering); API access and state management live in their
   own modules, not inline in components — see `frontend.md`
