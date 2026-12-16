@@ -24,3 +24,16 @@ use these terms. Updated during `/spec-design`.
 | Price data | The bars and corporate actions of a Trading Item, held locally in the `tis-client` MySQL sink. |
 | Sync Run | One run of the sync that brings local price data up to date with the `TradingItemStore`. It is triggered manually or by cron, and has a state of running, succeeded or failed. Owned by `store-sync-integration`. |
 | Sync status | The latest Sync Run as shown to the trader. Value object `SyncRunSnapshot`. |
+| Sync lock | The single lock (the `tis-client` sink lock) that only one Sync Run, or one `subscription` delete, can hold at a time. |
+| In sync | The local copy has applied every `TradingItemStore` change up to the store's head when the run checked it. |
+| Verification | The end of every Sync Run: a checksum comparison of the last 3 calendar months of every subscribed Trading Item with the `TradingItemStore`, repairing months that differ. Result: value object `VerificationResult`. |
+| Unrepaired drift | A month or corporate-action set that still differs from the `TradingItemStore` after its repair. It makes the Sync Run fail. Value object `UnrepairedDrift`. |
+| Rebuild | Replacing the whole local copy from a fresh snapshot within a Sync Run, when verification finds too much drift (`tis-client`'s `RESYNC_REQUIRED`). |
+| Abandoned run | A Sync Run recorded as running while no process holds the sync lock. It is recorded as failed with the error "Interrupted". |
+| Daily bar | One trading day's open, high, low, close (exact decimals) and volume for a Trading Item, flagged when provisional. Value object `DailyBar`. |
+| Provisional bar | The current session's daily bar, which the `TradingItemStore` hasn't finalised yet. Its values can still change. The price data reader returns it flagged (`provisional=True`). |
+| Corporate action | A split or a dividend of a Trading Item, dated by its ex-date. Value objects `Split` (ratio from → to) and `Dividend` (amount and currency); together `CorporateAction`. |
+| Adjustment mode | How bars are adjusted for corporate actions: `split` (splits only) or `total_return` (splits and dividends). Value object `AdjustmentMode`. |
+| Adjustment basis | The date of the latest daily bar held locally for a Trading Item when a read was made. Adjusted prices are adjusted as of this date. A Sync Run that adds a bar or corporate action can change them. |
+| Price history | All daily bars and corporate actions held for one Trading Item, read from one data state. The input to adjustment. Value object `PriceHistory`. |
+| Price data reader | The read-only Python library through which the trader's other apps read price data (`market_database.api.reader`). Owned by `local-market-data`. |

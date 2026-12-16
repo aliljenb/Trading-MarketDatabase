@@ -3,8 +3,8 @@
 ## Status
 
 - [x] Draft
-- [ ] In Review
-- [ ] Approved
+- [x] In Review
+- [x] Approved
 
 ## Overview
 
@@ -31,7 +31,10 @@ built on `tis-client`'s `StoreClient`. That adapter uses
   for progress and cancels it when the window closes.
 - **Sync status and trigger:** this feature only defines the ports
   (`SyncStatusReader`, `SyncTrigger`). `store-sync-integration` owns the
-  Sync Run and implements both.
+  Sync Run and implements both (`RecordedSyncStatusReader`,
+  `ManualSyncTrigger`). `SyncStatusReader.latest_succeeded()` exists for
+  `local-market-data`. `SyncTrigger.shutdown()` lets the window close
+  stop a manual run.
 
 Every outbound failure leaves the system in a state that retrying the same
 action repairs (requirements Stories 4 and 5).
@@ -137,12 +140,19 @@ Other ports (not repositories), each in its own module:
   `hold() -> AbstractContextManager[None]` takes the lock that a Sync Run
   also holds, and raises `SyncInProgress` if it is already taken.
 - `SyncStatusReader` (`domain/sync_run/sync_status_reader.py`):
-  `latest() -> SyncRunSnapshot | None`
+  - `latest() -> SyncRunSnapshot | None`
+  - `latest_succeeded() -> SyncRunSnapshot | None`: the latest run in
+    state `SUCCEEDED`. This feature doesn't use it; `local-market-data`
+    reads it (see `specs/local-market-data/design.md`).
 - `SyncTrigger` (`domain/sync_run/sync_trigger.py`): `available: bool`
   (read-only property) and `start_manual() -> None`. `start_manual`
   returns once the run is recorded as `RUNNING`, without waiting for the
   run to finish (Story 7), and raises `SyncInProgress` if a run is
-  already in progress.
+  already in progress. It also has `shutdown(timeout: float) -> None`,
+  called when the app closes. It stops a manual run that this process
+  started, waits up to `timeout` seconds, and makes sure the run ends up
+  recorded as failed "Interrupted" (`store-sync-integration` Story 3).
+  It is a no-op when no manual run is active.
 
 ## Application Layer (Use Cases)
 
@@ -155,8 +165,8 @@ Other ports (not repositories), each in its own module:
 ### Commands (write use cases)
 
 All of these are in `application/subscribed_trading_item/commands.py`,
-except `StartManualSync` (`application/sync_run/commands.py`) and
-`ImportJob` (its own module).
+except `StartManualSync` and `StopManualSync`
+(`application/sync_run/commands.py`) and `ImportJob` (its own module).
 
 | Command | Input DTO | Domain objects touched | Output |
 |--------|-----------|--------------------------|--------|
@@ -166,6 +176,7 @@ except `StartManualSync` (`application/sync_run/commands.py`) and
 | `ImportJob` (`application/subscribed_trading_item/import_job.py`) | built by `ImportTradingItemsFile` | `TradingItemsFile`, `SubscribeCodes`, `ImportSummary` | Runs on a `threading.Thread(daemon=True)`. It first records every malformed line as `REJECTED_MALFORMED`, then calls `SubscribeCodes` on chunks of `CHUNK_SIZE = 50`, merging each chunk's summary. Between chunks it checks a cancel flag. `progress() -> ImportProgressDto` (`processed`, `total`, `state`, `summary`) is safe to call from another thread because it takes a lock. `cancel()` stops the job before the next chunk. `wait(timeout)` waits for the job to end. |
 | `DeleteTradingItem.execute(raw)` | `str` | `SyncExclusion.hold`, repository `get`/`remove`, gateway `unsubscribe`, `PriceDataStore.purge` | `None`. Inside `hold()`: `get`, and return if absent (no-op); otherwise `unsubscribe([id])`, then `purge(id)`, then `remove(code)`. Any exception stops the sequence, and the steps already done stay done. The fixed order guarantees Story 5's rule that the code is "still in the list, or gone with no price data". A retry finishes the job, because `unsubscribe` and `purge` are idempotent. |
 | `StartManualSync.execute()` | none | `SyncTrigger` | `None`; passes `SyncInProgress` through |
+| `StopManualSync.execute(timeout=5.0)` (`application/sync_run/commands.py`) | `float` | `SyncTrigger` | `None`; calls `shutdown(timeout)` |
 
 ### Queries (read use cases)
 
@@ -216,10 +227,20 @@ These are frozen dataclasses of primitives and live in
   ) ENGINE=InnoDB;
   ```
 
+  `ensure_schema` also creates the `sync_runs` table. Its definition is
+  owned by `store-sync-integration` (see that design), and it lives in
+  the same function so that one idempotent schema step serves both the
+  desktop app and the cron command.
+
 - **Settings** (`infrastructure/settings.py`, `Settings.from_env()`): reads
   `MARKET_DB_MYSQL_URL`, `TIS_BASE_URL`, `TIS_API_KEY`,
-  `TIS_SUBSCRIPTION` and `TIS_SINK_TABLE_PREFIX`. Defaults to
-  `tis_`. The value must match the prefix `store-sync-integration`
+  `TIS_SUBSCRIPTION` and `TIS_SINK_TABLE_PREFIX`. Only
+  `TIS_SINK_TABLE_PREFIX` has a default, `tis_`. Any other variable that
+  is unset or empty raises `MissingSetting(name)`, an exception declared
+  in the same module. Its message names the variable, it is raised
+  before anything is contacted, and it never contains a secret value.
+  The desktop app shows it and exits. The cron command
+  (`store-sync-integration` Story 2) turns it into exit code `1`. The value must match the prefix `store-sync-integration`
   configures for the same sink.
 - **Shared sink** (`infrastructure/tis/sink_factory.py`,
   `build_sink(settings)`): builds the `MySqlSink` with the same URL and
@@ -233,7 +254,7 @@ These are frozen dataclasses of primitives and live in
 | `TisTradingItemStoreGateway` (`infrastructure/tis/trading_item_store_gateway.py`) | `TradingItemStoreGateway` | Wraps `StoreApi` (a `StoreClient` in production, `FakeStore` in tests) and maps `resolve_trading_items(codes=…)`, `add_to_subscription` and `remove_from_subscription`. Every `tis_client.client.StoreApiError` is mapped to `TradingItemStoreError`. The store returns full `Subscription`s; the adapter ignores them. |
 | `TisPriceDataStore` (`infrastructure/tis/price_data_store.py`) | `PriceDataStore` | `with sink.transaction() as tx: tx.remove_trading_item(id, RemovalPolicy.PURGE)` |
 | `TisSyncExclusion` (`infrastructure/tis/sync_exclusion.py`) | `SyncExclusion` | `sink.acquire_lock(owner="market-database-desktop")` wraps the delete. `tis_client.sinks.SinkLocked` is mapped to `SyncInProgress`. The lock is released on exit. |
-| `SyncStatusReader` / `SyncTrigger` adapters | ports in `domain/sync_run/` | **Not built by this feature.** `store-sync-integration` implements them. Until then, the composition root wires `UnavailableSyncStatusReader` (always returns `None`, so the UI shows "Never synced") and `UnavailableSyncTrigger` (`available` is `False`, so the UI disables "Sync now" with a "Sync not configured" tooltip). Both live in `infrastructure/sync_run/unavailable.py`. |
+| `SyncStatusReader` / `SyncTrigger` adapters | ports in `domain/sync_run/` | **Not built by this feature.** `store-sync-integration` implements them (`RecordedSyncStatusReader` and `ManualSyncTrigger`, both in `application/sync_run/`). Until then, the composition root wires `UnavailableSyncStatusReader` and `UnavailableSyncTrigger`, both in `infrastructure/sync_run/unavailable.py`. `UnavailableSyncStatusReader` returns `None` from both methods, so the UI shows "Never synced". `UnavailableSyncTrigger` has `available` set to `False`, so the UI disables "Sync now" with a "Sync not configured" tooltip, and its `shutdown` is a no-op. Once `store-sync-integration` is built, `api/desktop/composition.py` wires the real adapters instead. |
 
 ## API Layer
 
@@ -265,7 +286,7 @@ emit signals. Names follow the glossary.
 
 | Component | Responsibility | Consumes (API/state) |
 |-----------|-----------------|------------------------|
-| `MainWindow` (`main_window.py`) | Lays out the three panels and handles window close. On close it calls `ImportPresenter.shutdown()`. | the presenters |
+| `MainWindow` (`main_window.py`) | Lays out the three panels and handles window close. On close it calls `ImportPresenter.shutdown()` and `SyncStatusPresenter.shutdown()`. | the presenters |
 | `SubscribedTradingItemsView` (`subscribed_trading_items_view.py`) | Renders the sorted code list or an empty-state label. Each row has a Delete button, and Delete is disabled while `sync_running`. | `SubscribedTradingItemDto` list, `sync_running: bool` |
 | `SubscribedTradingItemsPresenter` (`subscribed_trading_items_presenter.py`) | Loads the list. Runs `DeleteTradingItem` after a `QMessageBox` confirmation that names the code. Shows the error from `SyncInProgress`, `TradingItemStoreError` or `PersistenceError`. Reloads after any change. | `ListSubscribedTradingItems`, `DeleteTradingItem` |
 | `AddTradingItemView` (`add_trading_item_view.py`) | Text field and Add button. Blank input is rejected locally (Story 3). Shows a one-line message. | — |
@@ -273,7 +294,7 @@ emit signals. Names follow the glossary.
 | `ImportView` (`import_view.py`) | File-picker button, a progress label ("_n_ of _N_ codes processed") and a summary table of counts plus code lists. | `ImportProgressDto` |
 | `ImportPresenter` (`import_presenter.py`) | Reads the chosen file and calls `ImportTradingItemsFile.start`. Polls `job.progress()` every 1 s with a `QTimer` (satisfying the 2 s rule), and emits `items_changed` when the job finishes. `shutdown()` cancels the job and waits up to 5 s. | `ImportTradingItemsFile`, `ImportJob` |
 | `SyncStatusView` (`sync_status_view.py`) | Shows state, trigger, start and end time in local time, the error or "Never synced", and a "Sync now" button that is disabled while running. | `SyncStatusDto \| None` |
-| `SyncStatusPresenter` (`sync_status_presenter.py`) | Refreshes on start and after "Sync now", then every 5 s while `running` (Story 6 requires at least every 10 s). Emits `sync_running_changed` to the list presenter. | `GetSyncStatus`, `StartManualSync` |
+| `SyncStatusPresenter` (`sync_status_presenter.py`) | Refreshes on start and after "Sync now", then every 5 s while `running` (Story 6 requires at least every 10 s). Emits `sync_running_changed` to the list presenter. `shutdown()` stops its timer and calls `StopManualSync` (5 s). | `GetSyncStatus`, `StartManualSync`, `StopManualSync` |
 
 ### State management
 
@@ -293,37 +314,38 @@ stored. Resubmitting the file repairs those codes (Story 2/4).
 | `SubscribedTradingItem` | Represents one code that the Market Database is subscribed to. |
 | `EodhdCode` | Represents a normalised, well-formed EODHD code. |
 | `TradingItemId` | Represents a `TradingItemStore` identifier. |
-| `TradingItemsFile` | Turns submitted file bytes into distinct codes and malformed lines. |
+| `TradingItemsFile` | Parses submitted file bytes into a classified list of lines. |
 | `ImportOutcome` | Names the possible results for one submitted code. |
 | `ImportSummary` | Records the outcome per submitted code. |
 | `SyncRunSnapshot` | Describes the most recent Sync Run as read by this feature. |
 | `subscribed_trading_item/exceptions.py` | Declares this aggregate's domain errors. |
 | `SubscribedTradingItemRepository` | Port for persisting Subscribed Trading Items. |
-| `TradingItemStoreGateway` | Port for resolving codes and changing the `TradingItemStore` Subscription. |
+| `TradingItemStoreGateway` | Port for this context's calls to the `TradingItemStore`. |
 | `PriceDataStore` | Port for deleting local price data of one Trading Item. |
 | `SyncExclusion` | Port for keeping a change from overlapping a Sync Run. |
 | `SyncStatusReader` | Port for reading the latest Sync Run. |
 | `SyncTrigger` | Port for starting a manual Sync Run. |
-| `SubscribeCodes` | Subscribes one chunk of codes and classifies each code's outcome. |
+| `SubscribeCodes` | Turns one chunk of codes into subscriptions with an import outcome per code. |
 | `AddTradingItem` | Runs the manual-add use case for one raw input. |
 | `ImportTradingItemsFile` | Starts an Import Job for a submitted file. |
-| `ImportJob` | Runs one file's chunks in the background and reports progress. |
+| `ImportJob` | Runs one file's import in the background. |
 | `DeleteTradingItem` | Runs the delete sequence for one code. |
 | `ListSubscribedTradingItems` | Returns the internal list for display. |
-| `GetSyncStatus` / `StartManualSync` | Each forwards one sync use case to its port. |
+| `GetSyncStatus` / `StartManualSync` / `StopManualSync` | Each forwards one sync use case to its port. |
 | `ConnectionFactory` | Opens MySQL connections from settings. |
 | `ensure_schema` | Creates the internal-list table if missing. |
 | `Settings` | Reads runtime configuration from the environment. |
+| `MissingSetting` | Reports one missing required setting by name. |
 | `build_sink` | Builds the shared `tis-client` MySQL sink. |
 | `MySqlSubscribedTradingItemRepository` | Persists Subscribed Trading Items in MySQL. |
 | `TisTradingItemStoreGateway` | Translates gateway calls to `tis-client` `StoreApi` calls. |
 | `TisPriceDataStore` | Purges one Trading Item's data through the `tis-client` sink. |
 | `TisSyncExclusion` | Maps the `tis-client` sink lock to `SyncExclusion`. |
 | `Unavailable*` sync adapters | Stand in for sync ports until `store-sync-integration` provides them. |
-| `composition.py` | Wires adapters into use cases and presenters. |
+| `composition.py` | Builds the desktop app's object graph. |
 | Each `*_view.py` | Renders one panel. |
-| Each `*_presenter.py` | Holds one panel's state and calls its use cases. |
-| `MainWindow` | Arranges the panels and connects their signals. |
+| Each `*_presenter.py` | Mediates between one panel's view and its use cases. |
+| `MainWindow` | Composes the panels into one window. |
 
 ## Testing Strategy
 
@@ -360,7 +382,11 @@ Tests mirror `src/` under `tests/market_database/…`.
   fake use cases. It covers the empty state, the delete confirmation and
   cancel, Delete disabled while syncing, the add messages, import
   progress and summary, "Never synced", the "Sync now" disabled state,
-  and close-during-import calling `cancel`. Playwright doesn't apply
+  close-during-import calling `cancel`, and close calling
+  `StopManualSync`.
+- **Settings:** each required variable missing or empty →
+  `MissingSetting` naming it; the prefix default; the API key value never
+  appears in the message. Playwright doesn't apply
   because there is no browser UI.
 
 ## Open Questions / Risks
@@ -378,21 +404,21 @@ Tests mirror `src/` under `tests/market_database/…`.
     to the tree.
   - **`testing.md`:** it mandates Playwright for UI, so it needs a note
     that Qt UIs use `pytest-qt`.
-- [ ] **Assumptions about the real `TradingItemStore`** (to check against
-      the store before implementation). `FakeStore` confirms only the
-      first: it treats add/remove of existing or missing members as set
-      operations.
+- [x] **`TradingItemStore` behaviour confirmed** (2026-12-16).
   - Adding an id that is already a member, and removing a non-member,
     succeed rather than raise.
-  - `resolve_trading_items` accepts 50 codes in one call.
-- [ ] **Assumption: the sink lock spans the whole run.** `store-sync-
-      integration` must hold the `tis-client` sink lock for the whole Sync
-      Run (`SyncEngine.run_once` does this). It must also use the same
-      MySQL URL and table prefix and record trigger `MANUAL`/`CRON`, or
-      the Story 5 guard and Stories 6–7 won't work.
-- [ ] **Risk: Stories 6 and 7 aren't fully testable from this feature
-      alone.** They work end-to-end only once `store-sync-integration`
-      implements `SyncStatusReader` and `SyncTrigger`.
+  - `resolve_trading_items` accepts 50 codes in one call, so
+    `CHUNK_SIZE = 50` stays.
+- [x] **The sink lock spans the whole run.** Confirmed by
+      `specs/store-sync-integration/design.md`. One Sync Run is a single
+      `SyncEngine.run_forever()` call under the sink lock, through
+      verification and any rebuild. It uses the same sink (`build_sink`,
+      the same URL and prefix) and records trigger `MANUAL` or `CRON`.
+- [x] **Stories 6 and 7 end to end.** `store-sync-integration` now
+      designs `RecordedSyncStatusReader` and `ManualSyncTrigger`. This
+      feature's tests still use fakes. The end-to-end check belongs to
+      `store-sync-integration`, which also wires the real adapters into
+      `api/desktop/composition.py`.
 - [ ] **Risk: an orphaned subscription can remain.** A code subscribed
       but not stored (failed add, or a window closed mid-chunk) stays
       subscribed in the `TradingItemStore` until it is retried. This is

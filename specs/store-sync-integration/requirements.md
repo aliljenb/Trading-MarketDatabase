@@ -3,15 +3,16 @@
 ## Status
 
 - [x] Draft
-- [ ] In Review
-- [ ] Approved
+- [x] In Review
+- [x] Approved
 
 ## Introduction
 
 The Market Database keeps a local copy of the price data (daily bars and
 corporate actions) of every Trading Item in its `TradingItemStore`
 Subscription. Which items those are is managed by the `subscription`
-feature. This feature does three things:
+feature, and other apps read the data through the `local-market-data`
+feature. This feature does two things:
 
 - **Runs the sync.** A **Sync Run** brings the local copy up to date with
   the `TradingItemStore`, transferring only what changed wherever
@@ -19,8 +20,6 @@ feature. This feature does three things:
   app's "Sync now".
 - **Verifies the data.** Each run ends by checking recent data against the
   `TradingItemStore` and repairing any drift.
-- **Serves the data.** The trader's other Python apps read prices through
-  a local Python library, without calling any external API.
 
 All `TradingItemStore` communication, synchronisation and verification use
 the `tis-client` library. Terms follow `docs/domain/glossary.md`.
@@ -33,8 +32,6 @@ the `tis-client` library. Terms follow `docs/domain/glossary.md`.
 - **In sync**: the local copy has applied every `TradingItemStore` change
   up to the store's head at the time the run checked it.
 - **Price data**: the daily bars and corporate actions of a Trading Item.
-- **Price data reader**: the Python library this feature provides to other
-  apps for reading price data (Group D).
 
 ## User stories
 
@@ -119,8 +116,9 @@ the `tis-client` library. Terms follow `docs/domain/glossary.md`.
 
 - [ ] Once the run is in sync, it compares the local price data of every
       subscribed Trading Item with the `TradingItemStore`, using
-      checksums, for the last 3 months _(assumption)_. Only months that
-      differ are downloaded again.
+      checksums, for the last 3 calendar months, the current month
+      included. Only months that differ are downloaded again. Drift in
+      older months is not detected.
 - [ ] Each month that differs is replaced from the `TradingItemStore` and
       then checked again.
 - [ ] If the comparison finds too much drift for repairs to be worthwhile,
@@ -162,99 +160,22 @@ the `tis-client` library. Terms follow `docs/domain/glossary.md`.
       "TradingItemStore authentication failed" rather than a stack trace,
       and never contain the API key.
 - [ ] Run records whose start time is more than 90 days old are deleted
-      when a new run starts. The most recent run is always kept.
+      when a new run starts. The most recent run and the most recent
+      `succeeded` run are always kept.
 - [ ] The latest run is available through the `subscription` feature's
-      `SyncStatusReader` port. Starting a manual run is available through
+      `SyncStatusReader` port. The latest `succeeded` run is available
+      through the same port. The `local-market-data` price data reader
+      uses it. Starting a manual run is available through
       its `SyncTrigger` port, and the `SyncExclusion` port uses the same
       sync lock.
-
-### Group D — Reading price data from other apps
-
-#### Story 6: See which Trading Items have data, and how fresh it is
-
-> As a **trader writing an app**, I want to **list the Trading Items the
-> Market Database holds, with the latest date for each**, so that **my
-> app knows what it can ask for and how current it is**.
-
-**Acceptance criteria:**
-
-- [ ] The price data reader returns every Trading Item in the internal
-      list. For each one it gives:
-  - EODHD code
-  - name
-  - currency
-  - date of the latest daily bar held locally, or none if no data has
-    been loaded yet
-- [ ] The list is sorted by EODHD code.
-- [ ] The reader also returns the end time of the latest `succeeded` Sync
-      Run, or none if no run has ever succeeded.
-
-#### Story 7: Read adjusted daily bars
-
-> As a **trader writing an app**, I want to **read split-adjusted or
-> total-return-adjusted daily bars for one EODHD code and date range**, so
-> that **my analysis is not distorted by splits and dividends**.
-
-**Acceptance criteria:**
-
-- [ ] The trader asks for an EODHD code (normalised as in `subscription`),
-      a start date and an end date (inclusive), and a mode of `split` or
-      `total_return`.
-- [ ] The reader returns one row per trading day in the range, ordered by
-      date. Each row has date, open, high, low, close and volume.
-      Adjustment follows `tis-client`'s `adjust()` rules: adjusted as of
-      the latest bar held, with exact decimal prices.
-- [ ] Adjustment uses all corporate actions held for the item, including
-      those after the end date, so the same date returns the same
-      adjusted price whatever range is requested.
-- [ ] A code not in the internal list, a start date after the end date,
-      or an unknown mode raises a clear error naming the problem.
-- [ ] A dividend in a currency other than the item's currency raises an
-      error naming the code. Currency conversion is out of scope.
-- [ ] A range with no bars returns an empty result, not an error.
-- [ ] Reading 10 years of daily bars for one code takes under 1 second
-      on a local MySQL database _(assumption)_.
-
-#### Story 8: Read corporate actions
-
-> As a **trader writing an app**, I want to **read the splits and dividends
-> of one EODHD code**, so that **I can see why adjusted prices differ from
-> traded prices**.
-
-**Acceptance criteria:**
-
-- [ ] For an EODHD code in the internal list, the reader returns all
-      splits and dividends held locally, ordered by ex-date.
-- [ ] Each split has its ex-date and ratio (from and to). Each dividend
-      has its ex-date, amount and currency.
-- [ ] A code not in the internal list raises a clear error naming the
-      code. A code with no corporate actions returns an empty result.
-
-#### Story 9: Price data reads never depend on the network
-
-> As a **trader writing an app**, I want **reads to work from the local
-> database alone**, so that **my apps keep working when the
-> `TradingItemStore` is down and never use its quota**.
-
-**Acceptance criteria:**
-
-- [ ] Stories 6–8 read only the Market Database's MySQL database and work
-      when the `TradingItemStore` is unreachable.
-- [ ] Reads during a Sync Run return the data as it was before or after
-      each change the run commits, never a half-applied change.
-- [ ] The reader is read-only. It offers no way to change price data,
-      Sync Runs or the internal list.
-- [ ] A Python app can use it after installing this project's package and
-      setting the MySQL URL and sink table prefix.
 
 ## Out of scope
 
 - Managing the Subscription or internal list, and the desktop UI for sync
   status. Both are in the `subscription` feature; this feature only
   implements its sync ports.
-- Unadjusted (raw) bars through the price data reader _(not selected;
-  easy to add later because `tis-client` supports mode `none`)_.
-- An HTTP API or support for non-Python apps.
+- Reading price data from other apps. This is in the `local-market-data`
+  feature.
 - Notifications or alerts for failed runs; failures show only in the
   desktop app and the logs.
 - A UI for setting up the cron schedule, and a separate "full resync" or
@@ -266,6 +187,7 @@ the `tis-client` library. Terms follow `docs/domain/glossary.md`.
 
 ## Open questions
 
-- [ ] Confirm the reconciliation window of the last 3 months (Story 4)
-      and the 1-second read target (Story 7). Both are stated as
-      assumptions and are non-blocking.
+- [x] The reconciliation window of the last 3 calendar months (Story 4)
+      is confirmed.
+- [x] The latest `succeeded` run is exposed and kept by the cleanup
+      (Story 5), as `local-market-data` Story 1 requires.
