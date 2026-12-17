@@ -1,0 +1,2 @@
+tis-client[http,mysql] @ git+ssh://git@github.com/aliljenb/Trading-TIS-Client.git@v0.18.0
+PySide6
