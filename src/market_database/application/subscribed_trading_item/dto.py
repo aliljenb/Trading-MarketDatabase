@@ -50,3 +50,22 @@ class ImportProgressDto:
     state: Literal["running", "finished", "cancelled"]
     summary: ImportSummaryDto
     request_not_permitted: bool = False
+
+
+@dataclass(frozen=True)
+class DeletionFailureDto:
+    """Why one selected code was not deleted."""
+
+    code: str
+    reason: Literal["sync_in_progress", "trading_item_store", "market_database", "unexpected"]
+
+
+@dataclass(frozen=True)
+class DeletionProgressDto:
+    """Progress of one Deletion Job; `processed` counts deleted and failed codes together."""
+
+    processed: int
+    total: int
+    state: Literal["running", "finished", "cancelled"]
+    deleted: tuple[str, ...]
+    failed: tuple[DeletionFailureDto, ...]

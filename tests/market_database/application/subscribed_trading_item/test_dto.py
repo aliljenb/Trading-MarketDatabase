@@ -5,6 +5,8 @@ import pytest
 
 from market_database.application.subscribed_trading_item.dto import (
     AddResultDto,
+    DeletionFailureDto,
+    DeletionProgressDto,
     ImportProgressDto,
     ImportSummaryDto,
     SubscribedTradingItemDto,
@@ -22,6 +24,8 @@ def test_dtos_are_frozen() -> None:
         AddResultDto("AAPL.US", "added"),
         summary,
         ImportProgressDto(0, 1, "running", summary),
+        DeletionFailureDto("AAPL.US", "unexpected"),
+        DeletionProgressDto(0, 1, "running", (), ()),
     ):
         field = dataclasses.fields(dto)[0].name
         with pytest.raises(dataclasses.FrozenInstanceError):
@@ -81,3 +85,13 @@ def test_summary_dto_lists_the_codes_of_the_new_outcomes() -> None:
     assert dto.counts["REJECTED_UNSUPPORTED"] == 1
     assert dto.codes["REQUESTED"] == ["R.US"]
     assert dto.codes["REJECTED_UNSUPPORTED"] == ["U.US"]
+
+
+def test_deletion_dtos_keep_their_fields_and_compare_by_value() -> None:
+    failure = DeletionFailureDto("AAPL.US", "sync_in_progress")
+    progress = DeletionProgressDto(2, 3, "running", ("MSFT.US",), (failure,))
+    assert progress.processed == 2 and progress.total == 3
+    assert progress.deleted == ("MSFT.US",) and progress.failed == (failure,)
+    assert progress == DeletionProgressDto(
+        2, 3, "running", ("MSFT.US",), (DeletionFailureDto("AAPL.US", "sync_in_progress"),)
+    )

@@ -69,6 +69,18 @@ PYTHONPATH=src python -m market_database.api.desktop
 last successful one. If you close the window during a run, the run is stopped and recorded as
 failed with the error "Interrupted".
 
+### Deleting codes
+
+Each row has a **Delete** button that removes that one code. To delete several codes in one
+action, tick their checkboxes (Shift+click a second checkbox to tick or untick the range
+between them) and press **Delete selected**. The app lists every code and asks you to confirm.
+There is no "select all". Each code is deleted on its own, and a progress bar and a summary
+show which were deleted and which failed.
+
+A code is deleted only while no sync runs. If a sync starts during the deletion, the codes
+still waiting fail with "sync in progress". They stay selected, so you can press **Delete
+selected** again when the sync has ended.
+
 ## Scheduled sync
 
 One command runs one Sync Run and exits. It catches the local copy up with the

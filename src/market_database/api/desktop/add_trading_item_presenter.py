@@ -20,11 +20,13 @@ from market_database.application.subscribed_trading_item.dto import AddResultDto
 
 
 class ItemAdder(Protocol):
+    def validate(self, raw: str) -> None: ...
     def execute(self, raw: str) -> AddResultDto: ...
 
 
 class AddTradingItemPresenter(QObject):
     items_changed = Signal()
+    action_started = Signal()
 
     def __init__(
         self, view: AddTradingItemView, add_item: ItemAdder, parent: QObject | None = None
@@ -35,6 +37,12 @@ class AddTradingItemPresenter(QObject):
         view.add_requested.connect(self.on_add_requested)
 
     def on_add_requested(self, raw: str) -> None:
+        try:
+            self._add_item.validate(raw)
+        except MalformedEodhdCode as error:
+            self._view.show_message(self._describe(raw.strip().upper(), error))
+            return
+        self.action_started.emit()
         self._view.set_busy(True)
         run_in_background(
             lambda: self._add_item.execute(raw),

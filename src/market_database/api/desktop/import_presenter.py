@@ -29,6 +29,7 @@ class FileImporter(Protocol):
 
 class ImportPresenter(QObject):
     items_changed = Signal()
+    action_started = Signal()
 
     def __init__(
         self,
@@ -66,6 +67,7 @@ class ImportPresenter(QObject):
                 f"The file has {error.count} distinct codes; the limit is {error.limit}."
             )
         else:
+            self.action_started.emit()
             self.poll()
             if self._job is not None:
                 self._timer.start()

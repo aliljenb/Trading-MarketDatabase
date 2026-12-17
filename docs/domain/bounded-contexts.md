@@ -2,7 +2,7 @@
 
 | Context | Owner (spec) | Responsibility | Key terms |
 |---------|--------------|----------------|-----------|
-| Subscription Management | `specs/subscription/` | Maintains the internal list of Subscribed Trading Items and keeps the `TradingItemStore` Subscription in step with it: add, request, import, delete. | Subscribed Trading Item, EODHD code, Trading Items file, Import Job |
+| Subscription Management | `specs/subscription/` | Maintains the internal list of Subscribed Trading Items and keeps the `TradingItemStore` Subscription in step with it: add, request, import, delete. | Subscribed Trading Item, EODHD code, Trading Items file, Import Job, Deletion Job |
 | Store Sync | `specs/store-sync-integration/` | Runs Sync Runs that copy price data for the Subscription from the `TradingItemStore` into the local sink, verify and repair recent data, and record their status. | Sync Run, Sync status, Sync lock, Verification, Unrepaired drift, Rebuild, Price data |
 | Price Data Access | `specs/local-market-data/` | Serves the local price data to the trader's other Python apps through the read-only price data reader. Reads, never writes. | Price data reader, Daily bar, Corporate action, Adjustment mode, Adjustment basis, Price history |
 | TradingItemStore (external) | separate project | The source of truth for Trading Items, price data and Subscriptions. | Trading Item, Trading Item ID, Subscription |

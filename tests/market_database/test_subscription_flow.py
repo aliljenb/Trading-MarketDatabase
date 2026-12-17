@@ -13,6 +13,7 @@ from tis_client.sinks.mysql import MySqlSink
 from market_database.application.subscribed_trading_item.commands import (
     AddTradingItem,
     DeleteTradingItem,
+    DeleteTradingItems,
     ImportTradingItemsFile,
     SubscribeCodes,
 )
@@ -64,6 +65,7 @@ class App:
         self.delete = DeleteTradingItem(
             TisSyncExclusion(self.sink), repository, gateway, TisPriceDataStore(self.sink)
         )
+        self.delete_several = DeleteTradingItems(self.delete)
 
     def bars_of(self, number: int) -> int:
         window = (date(2026, 1, 1), date(2026, 12, 31))
@@ -115,6 +117,52 @@ def test_add_list_delete_under_a_sync_lock_and_restart(
     restarted = App(mysql_url, table_prefix, store)
     try:
         assert [dto.code for dto in restarted.list.execute()] == ["MSFT.US", "VOLV-B.ST"]
+    finally:
+        restarted.close()
+
+
+def test_several_codes_are_deleted_in_one_action_under_a_sync_lock_and_after_a_restart(
+    mysql_url: str, table_prefix: str, clean_database: None
+) -> None:
+    store = make_store([*CODES, "NOK.HE"])
+    app = App(mysql_url, table_prefix, store)
+    syncing = build_sink(
+        Settings(mysql_url, "https://tis.example", "k", SUBSCRIPTION, table_prefix)
+    )
+    selected = ["AAPL.US", "MSFT.US", "VOLV-B.ST"]
+    try:
+        for code in [*CODES, "NOK.HE"]:
+            assert app.add.execute(code).outcome == "added"
+        with app.sink.transaction() as tx:
+            tx.upsert_trading_items([trading_item("AAPL.US", 1), trading_item("MSFT.US", 2)])
+            tx.apply_bars([bar(1), bar(2)])
+
+        # While a sync holds the lock every code fails, and nothing changes.
+        with syncing.acquire_lock(owner="sync-run"):
+            job = app.delete_several.start(selected)
+            assert job.wait(10)
+            progress = job.progress()
+            assert progress.deleted == ()
+            assert {f.reason for f in progress.failed} == {"sync_in_progress"}
+            assert len(app.list.execute()) == 4
+            assert len(members(store)) == 4
+            assert app.bars_of(1) == 1
+
+        # Without the lock the same three codes are deleted everywhere.
+        job = app.delete_several.start(selected)
+        assert job.wait(10)
+        progress = job.progress()
+        assert progress.deleted == tuple(selected) and progress.failed == ()
+        assert [dto.code for dto in app.list.execute()] == ["NOK.HE"]
+        assert members(store) == [item_id(4)]
+        assert app.bars_of(1) == 0 and app.bars_of(2) == 0
+    finally:
+        app.close()
+        syncing.close()
+
+    restarted = App(mysql_url, table_prefix, store)
+    try:
+        assert [dto.code for dto in restarted.list.execute()] == ["NOK.HE"]
     finally:
         restarted.close()
 

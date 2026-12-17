@@ -6,6 +6,8 @@ from pytestqt.qtbot import QtBot
 
 from market_database.api.desktop.add_trading_item_presenter import AddTradingItemPresenter
 from market_database.api.desktop.add_trading_item_view import AddTradingItemView
+from market_database.api.desktop.deletion_presenter import DeletionPresenter
+from market_database.api.desktop.deletion_view import DeletionView
 from market_database.api.desktop.import_presenter import ImportPresenter
 from market_database.api.desktop.import_view import ImportView
 from market_database.api.desktop.main_window import MainWindow
@@ -20,6 +22,7 @@ from market_database.api.desktop.sync_status_view import SyncStatusView
 from market_database.application.subscribed_trading_item.commands import (
     AddTradingItem,
     DeleteTradingItem,
+    DeleteTradingItems,
     ImportTradingItemsFile,
     SubscribeCodes,
 )
@@ -68,15 +71,19 @@ def test_closing_the_window_during_a_sync_stops_it_and_records_it_as_interrupted
         ImportView(),
         SyncStatusView(),
     )
+    deletion_view = DeletionView()
+    delete_item = DeleteTradingItem(
+        InMemorySyncExclusion(), items, gateway, InMemoryPriceDataStore()
+    )
     window = MainWindow(
         list_view,
         add_view,
         import_view,
         sync_view,
+        deletion_view,
         SubscribedTradingItemsPresenter(
             list_view,
             ListSubscribedTradingItems(items),
-            DeleteTradingItem(InMemorySyncExclusion(), items, gateway, InMemoryPriceDataStore()),
         ),
         AddTradingItemPresenter(add_view, AddTradingItem(subscribe_codes)),
         ImportPresenter(import_view, ImportTradingItemsFile(subscribe_codes)),
@@ -86,6 +93,7 @@ def test_closing_the_window_during_a_sync_stops_it_and_records_it_as_interrupted
             StartManualSync(trigger),
             StopManualSync(trigger),
         ),
+        DeletionPresenter(deletion_view, DeleteTradingItems(delete_item), lambda codes: True),
     )
     qtbot.addWidget(window)
     window.show()

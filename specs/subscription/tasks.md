@@ -4,7 +4,7 @@
 
 - [x] Draft
 - [x] In Review
-- [x] Approved (amended 2026-12-17 for the amended requirements and design, and with the Failed lookup message tasks; the tasks above the Amendment heading are done and unchanged; re-approved 2026-12-17; amended 2026-12-17 with the Sync duration and refresh tasks; re-approved 2026-12-17)
+- [x] Approved (amended 2026-12-17 for the amended requirements and design, and with the Failed lookup message tasks; the tasks above the Amendment heading are done and unchanged; re-approved 2026-12-17; amended 2026-12-17 with the Sync duration and refresh tasks; re-approved 2026-12-17; amended 2026-12-17 with the Deleting several codes tasks, Story 8; re-approved 2026-12-17; amended 2026-12-17 with the Removing the deletion summary tasks, Story 8; re-approved 2026-12-17; amended 2026-12-17 with the One path for every delete tasks, Stories 5 and 8; re-approved 2026-12-17)
 
 ## How to use this file
 
@@ -1023,6 +1023,431 @@ three checks. The database and `composition.py` don't change.
       This writes one Sync Run and needs the `TradingItemStore`, so the
       trader does it or agrees to it first.
 
+### Deleting several codes (2026-12-17)
+
+From the amendment "delete several codes in one action" (Story 8; design §
+Deleting several codes, § Selecting codes, § Components, § State
+management, § Messages). Paths as above. Each task pair ends with the three
+checks. The domain layer, the infrastructure and the database don't
+change: `DeleteTradingItem` is reused as it is (design § Deleting several
+codes). The unticked tasks U22t, U23t and E6 above belong to the earlier
+duration amendment and are not part of this one.
+
+Three small points the design leaves open, settled here:
+
+1. **Where the failure reason is decided.** `DeletionJob` maps the
+   exception of each code to its reason (design § Deleting several codes),
+   so it imports the four exception classes from `domain/` directly, which
+   `application/` may do. `application/errors.py` doesn't change.
+2. **Testing Shift+click.** Tests click the checkbox's indicator with
+   `qtbot.mouseClick(viewport, LeftButton, Shift, pos)`, where `pos` comes
+   from `visualItemRect`. If Qt doesn't report the modifier in the offscreen
+   platform, the view reads it from `QApplication.keyboardModifiers()` and
+   the tests patch that. Note the choice in `implementation-notes.md`.
+3. **`DeletionPresenter` signals.** `deletion_running_changed(bool)` is
+   emitted on every change of the job's running state, including when the
+   job fails to start.
+
+#### Application (`src/application/subscribed_trading_item/`)
+
+- [x] **A24** `dto.py` — add the frozen dataclasses
+      `DeletionFailureDto(code: str, reason: Literal["sync_in_progress",
+      "trading_item_store", "market_database", "unexpected"])` and
+      `DeletionProgressDto(processed: int, total: int, state:
+      Literal["running", "finished", "cancelled"], deleted: tuple[str,
+      ...], failed: tuple[DeletionFailureDto, ...])`. Per design § DTOs
+      (Story 8).
+- [x] **A24t** `tests/market_database/application/subscribed_trading_item/test_dto.py`
+      — the DTOs keep their fields, are frozen and are equal by value.
+- [x] **A25** `deletion_job.py` (new) — implement the protocol
+      `CodeDeleter` (`execute(raw: str) -> None`) and `DeletionJob(codes:
+      Sequence[str], deleter: CodeDeleter)`. It runs on a
+      `threading.Thread(daemon=True)`, calls `deleter.execute(code)` for one
+      code at a time in the given order, and checks the cancel flag before
+      each code. It maps the result per design § Deleting several codes:
+      returns → deleted; `SyncInProgress` → `"sync_in_progress"`;
+      `TradingItemStoreError` → `"trading_item_store"`; `PersistenceError` →
+      `"market_database"`; any other `Exception` → `"unexpected"`. A failed
+      code never stops the job. `start()`, `progress() ->
+      DeletionProgressDto` (under a lock, state `"running"` until the thread
+      ends, then `"finished"`, or `"cancelled"` if the flag stopped it before
+      the last code), `cancel()` and `wait(timeout) -> bool`. Per design §
+      Commands (Story 8).
+- [x] **A25t** `tests/market_database/application/subscribed_trading_item/test_deletion_job.py`
+      (new) — with a fake `CodeDeleter` that can raise per code and block on
+      an event:
+  - all codes deleted, in order, `processed == total`;
+  - each exception type gives its reason, and the other codes are still
+    deleted;
+  - `progress()` between two codes shows `processed` and the lists so far,
+    with state `running`;
+  - `cancel()` while a code is in progress: that code finishes, later codes
+    are not called, state `cancelled`;
+  - `cancel()` after the last code started: state `finished`;
+  - a job over an empty list ends `finished` at once;
+  - the job reads from its own copy of `codes`, so changing the list that was
+    passed in afterwards has no effect.
+- [x] **A26** `commands.py` — add `DeleteTradingItems(deleter:
+      CodeDeleter)` with `start(codes: Sequence[str]) -> DeletionJob`: it
+      removes duplicates keeping the first-seen order, creates the job over
+      that copy, starts it and returns it. Per design § Commands (Story 8).
+      Needs A25.
+- [x] **A26t** `tests/market_database/application/subscribed_trading_item/test_delete_trading_items.py`
+      (new) — duplicates are removed in first-seen order; the returned job
+      is already running; end to end with the real `DeleteTradingItem` over
+      `InMemorySubscribedTradingItemRepository`, `InMemoryPriceDataStore`,
+      `InMemorySyncExclusion` and the gateway over `FakeStore`: three codes
+      deleted, a store failure (`fail_next` on `remove_from_subscription`)
+      fails one code and the others are deleted and gone from list, store and
+      price data; `InMemorySyncExclusion.pre_hold()` makes every code fail
+      with `sync_in_progress` and nothing changes; a code that is no longer
+      in the list counts as deleted (Story 8).
+
+#### API layer, desktop (`src/api/desktop/`)
+
+> Implemented 2026-12-17 on request without the pytest-qt tests: U25t, U26t,
+> U27t, U28t, U29t, U30t and U31t are still open. Existing tests that build
+> `MainWindow` (`test_main_window.py`, `test_sync_close_flow.py`) were only
+> given the two new constructor arguments so they keep passing; U30t still
+> has to add the new wiring tests. E7 is written but skipped without
+> `MARKET_DB_TEST_MYSQL_URL`, so it is not ticked.
+
+- [x] **U24** `code_selection.py` (new) — implement `CodeSelection`, plain
+      Python with no Qt import: `replace_items(codes: Sequence[str])` (keeps
+      the selected codes that are still listed, drops the others, forgets a
+      range start that has left the list), `toggle(code)`, `select_range(code,
+      checked: bool)` (every listed code between the last toggled code and
+      `code`, in both directions, takes `checked`; without a last toggled
+      code it acts as `toggle`), `selected() -> list[str]` (in list order) and
+      `count`. Per design § Selecting codes (Story 8).
+- [x] **U24t** `tests/market_database/api/desktop/test_code_selection.py`
+      (new) — toggle on and off; a range downwards and upwards; a range that
+      deselects; a range without a starting point; a starting point that has
+      left the list; `replace_items` keeps the still-listed selection and
+      doesn't select new codes; `selected()` is in list order.
+- [x] **U25** `subscribed_trading_items_view.py` — the code cells become
+      checkable `QTableWidgetItem`s backed by a `CodeSelection`, and the
+      view emits `selection_changed(list)`. A click on a checkbox with Shift
+      held calls `select_range` and otherwise `toggle`. The table keeps
+      `NoSelection`, so Ctrl/Cmd+A selects nothing and no header checkbox is
+      added. `set_items` calls `replace_items` and re-ticks the kept codes.
+      Add `set_deletion_running(running: bool)`, which with
+      `sync_running` decides whether the row Delete buttons are enabled (they
+      are enabled only when neither is true), `selected_codes() -> list[str]`
+      and `is_checked(code) -> bool`. Per design § Components and §
+      Selecting codes (Story 8). Needs U24.
+- [ ] **U25t** `tests/market_database/api/desktop/test_subscribed_trading_items_view.py`
+      — clicking a checkbox emits `selection_changed` with the code;
+      Shift+click selects the range, also deselecting; a click elsewhere in a
+      row changes nothing; Ctrl/Cmd+A selects nothing; after `set_items` the
+      kept codes are still ticked and the new ones aren't; Delete buttons are
+      disabled for `sync_running` alone, for `deletion_running` alone and
+      enabled when neither is set. The existing tests stay.
+- [x] **U26** `subscribed_trading_items_presenter.py` — forward the view's
+      `selection_changed` as its own signal, emit
+      `row_delete_running_changed(bool)` when a row delete starts and when it
+      ends (success or failure), and add `set_deletion_running(running)`
+      that forwards to the view. A row delete still deletes only its own code,
+      whatever is selected. Per design § State management (Story 5, Story 8).
+      Needs U25.
+- [ ] **U26t** `tests/market_database/api/desktop/test_subscribed_trading_items_presenter.py`
+      — a row delete with other codes selected deletes only its code and
+      leaves the selection alone; `row_delete_running_changed` is `True` then
+      `False` around a successful and a failed delete; the selection signal
+      is forwarded; `set_deletion_running(True)` disables the row buttons.
+- [x] **U27** `confirm_deletion_dialog.py` (new) — implement
+      `ConfirmDeletionDialog(codes: Sequence[str], parent=None)(QDialog)`:
+      modal, a heading with the number of codes and the sentence from design
+      § Messages (singular for one code), a read-only scrolling list of
+      every code, and the buttons Delete and Cancel with Cancel as the
+      default. Add `confirm_deletion(codes, parent) -> bool`, which shows it
+      with `exec()` and returns whether Delete was chosen. Per design §
+      Components (Story 8).
+- [ ] **U27t** `tests/market_database/api/desktop/test_confirm_deletion_dialog.py`
+      (new) — the heading for 1 and for 3 codes; the list holds every code
+      (500 codes too) in order; Cancel is the default button; accepting
+      returns `True`, rejecting returns `False` (open the dialog with
+      `QTimer.singleShot` and click the button).
+- [x] **U28** `deletion_view.py` (new) — implement `DeletionView(QWidget)`:
+      the label "_n_ selected", the "Delete selected" button (emits
+      `delete_selected_requested`), a `QProgressBar` with range 0–`total` and
+      the label "_n_ of _N_ codes processed" (both shown only while the state
+      is `running`), and the summary (the line "Deleted: _n_. Failed: _m_."
+      and a table of code and result, failed codes first, texts from design §
+      Messages; shown only when the state isn't `running`, kept until the next
+      deletion starts). Methods: `set_selected_count(n)`,
+      `set_delete_enabled(bool)`, `show_progress(DeletionProgressDto)`,
+      `clear_result()` and getters for tests. Per design § Components (Story
+      8).
+- [ ] **U28t** `tests/market_database/api/desktop/test_deletion_view.py`
+      (new) — count text; the button's enabled state; the bar value and label
+      while running and both hidden when not; the summary line and every
+      reason text; failed codes listed first; the summary is hidden again by
+      `clear_result()`; no summary before the first deletion.
+- [x] **U29** `deletion_presenter.py` (new) — implement
+      `DeletionPresenter(view, starter: DeletionStarter, confirm:
+      Callable[[Sequence[str]], bool], poll_interval_ms=1000)`, where
+      `DeletionStarter.start(codes) -> RunningDeletion` and `RunningDeletion`
+      has `progress()`, `cancel()` and `wait(timeout)`. `set_selection(codes)`
+      stores the selection and updates the view. "Delete selected" is
+      enabled only when codes are selected and none of sync running, row
+      delete running or deletion running is true
+      (`set_sync_running`, `set_row_delete_running`). On
+      `delete_selected_requested`: copy the selection, `confirm(copy)`, and
+      if confirmed `clear_result()`, `starter.start(copy)`, poll
+      `progress()` every `poll_interval_ms` with a `QTimer` and show it;
+      emit `deletion_running_changed(True)`. When the state isn't `running`:
+      stop the timer, show the final progress, emit
+      `deletion_running_changed(False)` and `items_changed`. `shutdown()`
+      stops the timer, cancels the job and waits up to 5 s. Per design §
+      Components and § State management (Story 8). Needs A26, U27 and U28.
+- [ ] **U29t** `tests/market_database/api/desktop/test_deletion_presenter.py`
+      (new) — with a fake starter and a fake job:
+  - cancelling the confirmation starts nothing and changes nothing;
+  - the job gets exactly the confirmed copy, also when `set_selection`
+    changes afterwards;
+  - the button is disabled with no selection, while sync running, while a
+    row delete runs and while a deletion runs;
+  - progress is shown on each poll, and at the end `items_changed` and
+    `deletion_running_changed(False)` are emitted once;
+  - a second request while a job runs is ignored;
+  - `shutdown()` calls `cancel` and `wait(5)`, and does nothing without a
+    job;
+  - the progress is updated at least every 2 s (the default interval is
+    1 s).
+- [x] **U30** `main_window.py` — `MainWindow` takes a `DeletionView` and a
+      `DeletionPresenter`, places the view below the list in the left
+      column, and connects: `items_changed` of the deletion presenter → list
+      reload; list presenter `selection_changed` → `set_selection`;
+      `row_delete_running_changed` → `set_row_delete_running`;
+      `deletion_running_changed` → list presenter `set_deletion_running`;
+      `sync_running_changed` also → the deletion presenter. `closeEvent`
+      calls `DeletionPresenter.shutdown()` as well, before the other two.
+      Per design § Components and § State management (Story 8). Needs U26
+      and U29.
+- [ ] **U30t** `tests/market_database/api/desktop/test_main_window.py` —
+      update the helper that builds the window with the new view and
+      presenter; add: each signal in design § State management reaches its
+      receiver; closing the window calls `shutdown` on all three presenters;
+      the other tests stay.
+- [x] **U31** `composition.py` — in `build_main_window`, build
+      `DeleteTradingItems(delete_item)` over the one `DeleteTradingItem`
+      instance that the list presenter also gets, a `DeletionView`, and a
+      `DeletionPresenter(view, starter, confirm_deletion)`; pass both to
+      `MainWindow`. Still the only module that imports concrete adapters.
+      Per design § API Layer. Needs U30.
+- [ ] **U31t** `tests/market_database/api/desktop/test_composition.py` —
+      the built window contains the deletion panel; still no connection is
+      made while building; the existing tests stay.
+
+#### End to end and documentation
+
+- [ ] **E7** `tests/market_database/test_subscription_flow.py` — extend the
+      integration flow (real MySQL repository and sink, gateway over
+      `FakeStore`): add four codes, delete three with `DeleteTradingItems`
+      while a second sink holds the lock (all three fail with
+      `sync_in_progress`, nothing changed), release the lock and delete the
+      same three again (all deleted: gone from the list, from the store's
+      subscription and from the price data), the fourth is untouched, and
+      after a restart (new objects) the list shows only the fourth
+      (Stories 5, 8). Run with `MARKET_DB_TEST_MYSQL_URL` set to a local
+      test database.
+- [x] **E8** `README.md` — in the "Subscription desktop app" section, add
+      how to delete several codes (tick the checkboxes, Shift+click for a
+      range, "Delete selected"), that there is no select-all, and that a sync
+      that starts during the deletion makes the codes still waiting fail so
+      that they can be retried. Per design § Open Questions.
+- [ ] **E9** Run the app against the local Market Database: tick three codes
+      (one with Shift+click on a range), cancel the confirmation, then
+      confirm; the progress bar counts up, the summary shows three deleted
+      codes and the list no longer has them. This deletes real data and
+      unsubscribes codes in the `TradingItemStore`, so the trader does it or
+      agrees to it first, with codes they are happy to lose. Needs U31.
+
+### Removing the deletion summary (2026-12-17)
+
+From the amendment "the deletion summary is removed when a new action
+starts" (Story 8; design § Removing the deletion summary, § State
+management, § Components). Paths as above. Each task pair ends with the
+three checks. The domain layer, the infrastructure, the database and
+`composition.py` don't change. Every task before this heading is done or
+open as it was, and stays that way.
+
+Two small points the design leaves open, settled here:
+
+1. **`validate` runs on the UI thread.** `AddTradingItem.validate` only
+   parses the text, so `AddTradingItemPresenter` calls it directly, without
+   `run_in_background`.
+2. **Fakes need `validate`.** `ItemAdder` gains `validate`, so the fake adders
+   in `test_add_trading_item_presenter.py` and `test_main_window.py` get it.
+   Their other tests stay as they are.
+
+#### Application (`src/application/subscribed_trading_item/`)
+
+- [x] **A27** `commands.py` — add `AddTradingItem.validate(raw: str) ->
+      None`: `EodhdCode.parse(raw)`, so it raises `MalformedEodhdCode` and
+      otherwise returns nothing. It calls no repository and no gateway. Per
+      design § Commands (Story 8, Story 3).
+- [x] **A27t** `tests/market_database/application/subscribed_trading_item/test_add_trading_item.py`
+      — well-formed input (also with spaces and lower case) returns `None`;
+      malformed and blank input raise `MalformedEodhdCode`; in every case the
+      repository and the store have no calls.
+
+#### API layer, desktop (`src/api/desktop/`)
+
+> Implemented 2026-12-17 on request without the pytest-qt tests: U32t–U37t
+> are still open. The fake adders of `test_add_trading_item_presenter.py` and
+> `test_main_window.py` only got a `validate` method so the existing tests
+> keep passing. E10 is manual.
+
+- [x] **U32** `deletion_presenter.py` — add `dismiss_summary()`, which calls
+      `DeletionView.clear_result()`. Per design § Removing the deletion
+      summary. In `on_delete_selected`, keep the existing `clear_result()`
+      call after the confirmation (design: several codes need no signal).
+- [ ] **U32t** `tests/market_database/api/desktop/test_deletion_presenter.py`
+      — a UI test: with a summary shown, `dismiss_summary()` hides it and the
+      selection count is unchanged; without a summary it does nothing.
+- [x] **U33** `subscribed_trading_items_presenter.py` — add the signal
+      `action_started()`, emitted in `on_delete_requested` after the trader
+      confirmed and before the delete runs. Not emitted when the
+      confirmation is cancelled or when a delete is already running. Per
+      design § Removing the deletion summary.
+- [-] **U33t** *(obsolete since U39: the list presenter no longer has `action_started`; nothing to test)* `tests/market_database/api/desktop/test_subscribed_trading_items_presenter.py`
+      — a UI test: one `action_started` after a confirmed delete, none after
+      a cancelled one, none while a delete runs.
+- [x] **U34** `add_trading_item_presenter.py` — add `validate(raw)` to the
+      `ItemAdder` protocol. In `on_add_requested`, call `validate` first: on
+      `MalformedEodhdCode` show the existing malformed message and return
+      without busy state, background call or signal. Otherwise emit the new
+      signal `action_started()`, then set busy and run the add as before.
+      Blank input never reaches the presenter (the view rejects it). Per
+      design § Removing the deletion summary. Needs A27.
+- [ ] **U34t** `tests/market_database/api/desktop/test_add_trading_item_presenter.py`
+      — a UI test: one `action_started` for a well-formed code, whatever
+      the add result (added, already present, rejected, failed); none for a
+      malformed code, which still shows its message and starts no add. The
+      fake adder gets `validate`.
+- [x] **U35** `import_presenter.py` — add the signal `action_started()`,
+      emitted in `on_file_chosen` once `ImportTradingItemsFile.start` has
+      returned a job. Not emitted when the file can't be read, is not UTF-8,
+      is empty or has too many codes, or when an import is already running.
+      Per design § Removing the deletion summary.
+- [ ] **U35t** `tests/market_database/api/desktop/test_import_presenter.py`
+      — a UI test: one `action_started` for a valid file; none for each of
+      the four rejected cases and for a second file while a job runs.
+- [x] **U36** `sync_status_presenter.py` — add the signal
+      `action_started()`, emitted when `StartManualSync.execute` has
+      returned without an error (the success callback of `on_sync_now_requested`,
+      before it calls `refresh`). Not emitted for `SyncInProgress` or any
+      other error, and not from `_show_status`, so a cron run noticed by a
+      refresh never emits it. Per design § Removing the deletion summary.
+- [ ] **U36t** `tests/market_database/api/desktop/test_sync_status_presenter.py`
+      — a UI test: one `action_started` after "Sync now" succeeds; none after
+      `SyncInProgress` or another error; none when a refresh shows a cron run
+      starting or ending.
+- [x] **U37** `main_window.py` — connect `action_started` of the list, add,
+      import and sync presenters to `DeletionPresenter.dismiss_summary`. Per
+      design § State management. Needs U32–U36.
+- [ ] **U37t** `tests/market_database/api/desktop/test_main_window.py` — a
+      UI test: with a summary shown, each of the four signals removes it and
+      leaves the selection unchanged; the fake adder gets `validate`. The
+      other tests stay.
+- [ ] **E10** Run the app against the local Market Database. After deleting
+      several codes, check that the summary stays when you cancel a
+      confirmation or the file picker, add a malformed code, or a cron sync
+      starts, and disappears when you add a code, submit a file, delete one
+      code or press "Sync now". This changes real data and needs the
+      `TradingItemStore`, so the trader does it or agrees to it first. Needs
+      U37.
+
+### One path for every delete (2026-12-17)
+
+From the amendment "deleting one code is confirmed and reported like deleting
+several" (Stories 5 and 8; design § One path for every delete, § Components,
+§ State management). Paths as above. The domain layer, the application layer,
+the infrastructure and the database don't change: `DeleteTradingItem`
+stays, and `DeletionJob` is its only caller. This amendment overrides the
+list-presenter behaviour of U3 and U26 (confirmation with a `QMessageBox`,
+the messages "Deleted {code}." and "Could not delete {code}: …", and the
+signals `row_delete_running_changed` and `action_started`).
+
+Two small points the design leaves open, settled here:
+
+1. **The Delete-selected button still needs a selection.**
+   `DeletionPresenter` keeps `bool(self._selection)` in the check that
+   enables the button, but the row path (`delete_code`) doesn't use it (design
+   § One path for every delete, step 1).
+2. **One step.** U39–U42 change the list presenter's constructor and signals,
+   so `MainWindow`, `composition.py` and two test files stop type-checking
+   until each is done. Do U38, then U39–U42 in a row, and run the three
+   checks after U42. The earlier tasks' tests are updated inside U39–U42.
+
+#### API layer, desktop (`src/api/desktop/`)
+
+> Implemented 2026-12-17 on request without new pytest-qt tests: U38t is
+> still open, and U40t only has the old `_Deleter` removed, so its new
+> `delete_requested` → `delete_code` and summary tests are still to write.
+> U39t was rewritten because the old tests tested behaviour that is gone.
+> E11 is manual.
+
+- [x] **U38** `deletion_presenter.py` — add `delete_code(code: str)`. Move the
+      body of `on_delete_selected` into a private `_delete(codes:
+      Sequence[str])` that returns when a sync or a Deletion Job is running or
+      `codes` is empty, asks `confirm(codes)`, and then clears the summary,
+      starts the job and polls it. `on_delete_selected` calls `_delete` with a
+      copy of the selection and `delete_code` with `[code]`. Remove
+      `set_row_delete_running` and `_row_delete_running`; `_can_delete` (the
+      button state) is then `bool(self._selection) and not self._sync_running`.
+      Per design § One path for every delete (Stories 5, 8).
+- [ ] **U38t** `tests/market_database/api/desktop/test_deletion_presenter.py`
+      — a UI test: `delete_code` asks the confirmation with exactly that
+      code, starts a job with it whatever is selected, shows the same summary,
+      and leaves the selection alone; cancelling starts nothing; nothing
+      starts while a sync or a job runs; the row path works with an empty
+      selection. The tests of `set_row_delete_running` are removed.
+- [x] **U39** `subscribed_trading_items_presenter.py` — remove the
+      `delete_item` constructor argument, `ItemDeleter`, `QMessageBox`,
+      `_deleting`, `on_delete_requested`, `_deleted`, `_delete_failed`,
+      `_describe` and the signals `row_delete_running_changed` and
+      `action_started`. Add `delete_requested = Signal(str)`, connected from
+      the view's `delete_requested`, and clear the view's message in
+      `_show_items` (a load that succeeded). Keep `selection_changed`,
+      `set_sync_running`, `set_deletion_running`, `load` and the load-error
+      message. Per design § Components and § One path for every delete
+      (Stories 5, 8).
+- [x] **U39t** `tests/market_database/api/desktop/test_subscribed_trading_items_presenter.py`
+      — a UI test: the file loses `FakeDeleter`, the confirmation and
+      delete tests and the error-message tests of a delete; it gains: clicking
+      a row's Delete button emits `delete_requested(code)` and deletes
+      nothing and shows no message; a failed load shows its message and the
+      next successful load clears it. The sync and deletion disabling tests
+      stay.
+- [x] **U40** `main_window.py` — remove the connections of
+      `row_delete_running_changed` and of the list presenter's
+      `action_started`; connect `list_presenter.delete_requested` to
+      `deletion_presenter.delete_code`. Per design § State management.
+- [ ] **U40t** `tests/market_database/api/desktop/test_main_window.py` — a UI
+      test: the helper builds the list presenter without a deleter and loses
+      `_Deleter`; `delete_requested` from the list presenter reaches
+      `delete_code`; the test that the list presenter's `action_started`
+      removes the summary is dropped, and the add, import and sync ones stay.
+- [x] **U41** `composition.py` — build `SubscribedTradingItemsPresenter` with
+      the view and `ListSubscribedTradingItems` only. `DeleteTradingItem` is
+      still built once, for `DeleteTradingItems`. Per design § API Layer.
+- [x] **U41t** `tests/market_database/api/desktop/test_composition.py` — the
+      existing tests stay and pass (the built window still has the deletion
+      panel and makes no connection).
+- [x] **U42** `tests/market_database/api/desktop/test_sync_close_flow.py` —
+      test-only: build the list presenter without the deleter; the rest of the
+      test is unchanged.
+- [ ] **E11** Run the app against the local Market Database. Click a row's
+      Delete button: the same confirmation dialog as for several codes
+      appears, naming one code; after confirming, the progress bar and the
+      summary show the result, and nothing is written below the list. Repeat
+      with one code ticked and "Delete selected": the dialog and summary are
+      the same. This deletes real data, so the trader does it or agrees to it
+      first, with a code they are happy to lose. Needs U41.
+
 ## Task Dependencies
 
 - **S1 → everything.** S2 and S4 need S1; run `pytest`, `ruff` and `mypy`
@@ -1064,6 +1489,18 @@ three checks. The database and `composition.py` don't change.
     nothing more than their own task.
   - **Sync duration and refresh:** **D21, A22 → A23.** **A22, U21 → U22.**
     **U23** needs nothing new. **E6** comes last.
+  - **Deleting several codes:** **A24 → A25 → A26.** **U24 → U25 → U26.**
+    **U27, U28** need A24 (U28) and nothing else. **U29** needs A26, U27 and
+    U28. **U30** needs U26 and U29. **U31** needs U30. **E7** needs A26 and
+    the existing I7 and I8. **E8** comes after U31, **E9** last. The
+    application tasks (A24–A26) come first, so each pair can be run and
+    stopped before the UI is started.
+  - **Removing the deletion summary:** **A27 → U34.** **U32** needs
+    nothing new. **U33, U35, U36** need nothing new. **U37** needs U32–U36.
+    **E10** comes last. The tests of U32–U37 are UI tests (`pytest-qt`).
+  - **One path for every delete:** **U38** needs nothing new. **U39** needs
+    U38. **U40, U41, U42** need U39. Do U39–U42 together and run the checks
+    after U42. **E11** comes last.
 - **Not in this feature:** `store-sync-integration` adds the `sync_runs`
   table to `ensure_schema` (I4) and replaces the `Unavailable*` adapters
   in `composition.py` (U11) with the real ones.
@@ -1079,6 +1516,7 @@ three checks. The database and `composition.py` don't change.
 | 5 Delete a code | D10, D13, A7, I7, I8, U2, U3, E1 |
 | 6 Sync status | D11, D14, A2, A9, I9, U8, U9 |
 | 7 Trigger a sync | D12, D15, A10, I9, U8, U9, U10 |
+| 8 Delete several codes | A24, A25, A26, U24, U25, U26, U27, U28, U29, U30, U31, E7, E8, E9 |
 
 ### Amendment coverage
 
@@ -1097,3 +1535,15 @@ three checks. The database and `composition.py` don't change.
 | 6 Duration of a finished Sync Run | D21, A22, A23, U21, U22, E6 |
 | 6 Refresh every 0.5 s while a run is running | U23, E6 |
 | Open Questions: installation guide | E4 |
+| 8 Selecting codes (checkboxes, range, no select all, selection kept on refresh) | U24, U25, U30 |
+| 8 Confirmation naming every code | U27, U29 |
+| 8 Independent deletes, reasons, sync in progress | A25, A26, E7 |
+| 8 Progress bar and result summary | A24, U28, U29 |
+| 8 Failed codes stay selected for a retry | U25, U29, U30 |
+| 8 Close during a deletion | A25, U29, U30 |
+| 5 A row delete deletes only its own code | U26, U38 |
+| 5 One code is confirmed and reported like several (same dialog, summary, no other message) | U38, U39, U40, U41, E11 |
+| 8 Row buttons disabled while a delete runs | U25, U40 |
+| 8 The summary is removed when a new action starts (delete, add, file, sync now) | A27, U32, U33, U34, U35, U36, U37, E10 |
+| 8 The summary stays when nothing starts, and for a cron sync | U33, U34, U35, U36, E10 |
+| 8 One delete action at a time (row vs several) | U25, U26, U29, U30 |

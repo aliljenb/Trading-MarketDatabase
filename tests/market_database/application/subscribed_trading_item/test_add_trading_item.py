@@ -47,6 +47,21 @@ def build(
     return use_case, store, repository
 
 
+@pytest.mark.parametrize("raw", ["AAPL.US", " aapl.us ", "volv-b.st"])
+def test_validate_accepts_a_well_formed_code_without_any_call(raw: str) -> None:
+    use_case, store, repository = build(["AAPL.US"])
+    assert use_case.validate(raw) is None
+    assert store.calls == [] and repository.calls == []
+
+
+@pytest.mark.parametrize("raw", ["AAPL", "", "   ", "BRK.B.US"])
+def test_validate_rejects_a_malformed_code_without_any_call(raw: str) -> None:
+    use_case, store, repository = build(["AAPL.US"])
+    with pytest.raises(MalformedEodhdCode):
+        use_case.validate(raw)
+    assert store.calls == [] and repository.calls == []
+
+
 def test_added_and_normalised() -> None:
     use_case, store, repository = build(["AAPL.US"])
     assert use_case.execute(" aapl.us ") == AddResultDto("AAPL.US", "added")

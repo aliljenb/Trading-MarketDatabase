@@ -10,6 +10,9 @@ from tis_client.sinks import Sink
 
 from market_database.api.desktop.add_trading_item_presenter import AddTradingItemPresenter
 from market_database.api.desktop.add_trading_item_view import AddTradingItemView
+from market_database.api.desktop.confirm_deletion_dialog import confirm_deletion
+from market_database.api.desktop.deletion_presenter import DeletionPresenter
+from market_database.api.desktop.deletion_view import DeletionView
 from market_database.api.desktop.import_presenter import ImportPresenter
 from market_database.api.desktop.import_view import ImportView
 from market_database.api.desktop.main_window import MainWindow
@@ -25,6 +28,7 @@ from market_database.api.desktop.window_layout import WindowLayout
 from market_database.application.subscribed_trading_item.commands import (
     AddTradingItem,
     DeleteTradingItem,
+    DeleteTradingItems,
     ImportTradingItemsFile,
     SubscribeCodes,
 )
@@ -108,15 +112,17 @@ def build_main_window(
     add_view = AddTradingItemView()
     import_view = ImportView()
     sync_view = SyncStatusView()
+    deletion_view = DeletionView()
+    delete_item = DeleteTradingItem(exclusion, repository, gateway, price_data)
     return MainWindow(
         list_view,
         add_view,
         import_view,
         sync_view,
+        deletion_view,
         SubscribedTradingItemsPresenter(
             list_view,
             ListSubscribedTradingItems(repository),
-            DeleteTradingItem(exclusion, repository, gateway, price_data),
         ),
         AddTradingItemPresenter(add_view, AddTradingItem(subscribe_codes)),
         ImportPresenter(import_view, ImportTradingItemsFile(subscribe_codes)),
@@ -126,5 +132,6 @@ def build_main_window(
             StartManualSync(sync_trigger),
             StopManualSync(sync_trigger),
         ),
+        DeletionPresenter(deletion_view, DeleteTradingItems(delete_item), confirm_deletion),
         WindowLayout(preferences()),
     )

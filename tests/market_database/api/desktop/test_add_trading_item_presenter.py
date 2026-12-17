@@ -21,6 +21,10 @@ class FakeAdder:
         self._result = result
         self.calls: list[str] = []
 
+    def validate(self, raw: str) -> None:
+        if isinstance(self._result, MalformedEodhdCode):
+            raise self._result
+
     def execute(self, raw: str) -> AddResultDto:
         self.calls.append(raw)
         if isinstance(self._result, Exception):

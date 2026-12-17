@@ -3,6 +3,8 @@ from pytestqt.qtbot import QtBot
 
 from market_database.api.desktop.add_trading_item_presenter import AddTradingItemPresenter
 from market_database.api.desktop.add_trading_item_view import AddTradingItemView
+from market_database.api.desktop.deletion_presenter import DeletionPresenter
+from market_database.api.desktop.deletion_view import DeletionView
 from market_database.api.desktop.import_presenter import ImportPresenter
 from market_database.api.desktop.import_view import ImportView
 from market_database.api.desktop.main_window import MainWindow
@@ -26,12 +28,10 @@ class _Lister:
         return []
 
 
-class _Deleter:
-    def execute(self, raw: str) -> None:
+class _Adder:
+    def validate(self, raw: str) -> None:
         return None
 
-
-class _Adder:
     def execute(self, raw: str) -> AddResultDto:
         return AddResultDto(raw, "added")
 
@@ -58,6 +58,11 @@ class _Stopper:
         return None
 
 
+class _Starter2:
+    def start(self, codes):  # type: ignore[no-untyped-def]
+        raise NotImplementedError
+
+
 class Window:
     """A window over real views and presenters, with the presenter methods spied on."""
 
@@ -67,10 +72,12 @@ class Window:
         add_view = AddTradingItemView()
         import_view = ImportView()
         sync_view = SyncStatusView()
-        self.list_presenter = SubscribedTradingItemsPresenter(list_view, _Lister(), _Deleter())
+        deletion_view = DeletionView()
+        self.list_presenter = SubscribedTradingItemsPresenter(list_view, _Lister())
         self.add_presenter = AddTradingItemPresenter(add_view, _Adder())
         self.import_presenter = ImportPresenter(import_view, _Importer())
         self.sync_presenter = SyncStatusPresenter(sync_view, _Status(), _Starter(), _Stopper())
+        self.deletion_presenter = DeletionPresenter(deletion_view, _Starter2(), lambda codes: True)
         record = self.calls.append
         monkeypatch.setattr(self.list_presenter, "load", lambda: record("list.load"))
         monkeypatch.setattr(
@@ -84,10 +91,12 @@ class Window:
             add_view,
             import_view,
             sync_view,
+            deletion_view,
             self.list_presenter,
             self.add_presenter,
             self.import_presenter,
             self.sync_presenter,
+            self.deletion_presenter,
         )
         qtbot.addWidget(self.window)
 

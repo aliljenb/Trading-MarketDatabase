@@ -1,4 +1,4 @@
-"""The app window: three panels side by side, wired together through presenter signals."""
+"""The app window: the list with its deletion panel, and three panels side by side, wired together through presenter signals."""
 
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QCloseEvent
@@ -6,6 +6,8 @@ from PySide6.QtWidgets import QMainWindow, QSplitter, QVBoxLayout, QWidget
 
 from market_database.api.desktop.add_trading_item_presenter import AddTradingItemPresenter
 from market_database.api.desktop.add_trading_item_view import AddTradingItemView
+from market_database.api.desktop.deletion_presenter import DeletionPresenter
+from market_database.api.desktop.deletion_view import DeletionView
 from market_database.api.desktop.import_presenter import ImportPresenter
 from market_database.api.desktop.import_view import ImportView
 from market_database.api.desktop.subscribed_trading_items_presenter import (
@@ -29,10 +31,12 @@ class MainWindow(QMainWindow):
         add_view: AddTradingItemView,
         import_view: ImportView,
         sync_view: SyncStatusView,
+        deletion_view: DeletionView,
         list_presenter: SubscribedTradingItemsPresenter,
         add_presenter: AddTradingItemPresenter,
         import_presenter: ImportPresenter,
         sync_presenter: SyncStatusPresenter,
+        deletion_presenter: DeletionPresenter,
         window_layout: WindowLayout | None = None,
     ) -> None:
         super().__init__()
@@ -43,6 +47,7 @@ class MainWindow(QMainWindow):
         self._add_presenter = add_presenter
         self._import_presenter = import_presenter
         self._sync_presenter = sync_presenter
+        self._deletion_presenter = deletion_presenter
 
         side_panel = QWidget()
         side = QVBoxLayout(side_panel)
@@ -50,7 +55,11 @@ class MainWindow(QMainWindow):
         side.addWidget(import_view, 1)  # spare height goes to the import's outcome table
         side.addWidget(sync_view)
         self._panels = QSplitter(Qt.Orientation.Horizontal)
-        self._panels.addWidget(list_view)
+        list_panel = QWidget()
+        left = QVBoxLayout(list_panel)
+        left.addWidget(list_view, 1)
+        left.addWidget(deletion_view)
+        self._panels.addWidget(list_panel)
         self._panels.addWidget(side_panel)
         self._panels.setChildrenCollapsible(False)
         self._panels.setStretchFactor(0, 0)  # widening the window widens the side panels
@@ -65,6 +74,14 @@ class MainWindow(QMainWindow):
         add_presenter.items_changed.connect(list_presenter.load)
         import_presenter.items_changed.connect(list_presenter.load)
         sync_presenter.sync_running_changed.connect(list_presenter.set_sync_running)
+        sync_presenter.sync_running_changed.connect(deletion_presenter.set_sync_running)
+        deletion_presenter.items_changed.connect(list_presenter.load)
+        list_presenter.selection_changed.connect(deletion_presenter.set_selection)
+        list_presenter.delete_requested.connect(deletion_presenter.delete_code)
+        deletion_presenter.deletion_running_changed.connect(list_presenter.set_deletion_running)
+        # A new action removes the summary of the last deletion (design § Removing the summary).
+        for presenter in (add_presenter, import_presenter, sync_presenter):
+            presenter.action_started.connect(deletion_presenter.dismiss_summary)
 
     def start(self) -> None:
         """Load the list and the sync status. Called once, after the window is shown."""
@@ -81,6 +98,7 @@ class MainWindow(QMainWindow):
     def closeEvent(self, event: QCloseEvent) -> None:
         if self._window_layout is not None:
             self._window_layout.save(self, self._panels)
+        self._deletion_presenter.shutdown()
         self._import_presenter.shutdown()
         self._sync_presenter.shutdown()
         event.accept()

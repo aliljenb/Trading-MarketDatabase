@@ -4,7 +4,7 @@
 
 - [x] Draft
 - [x] In Review
-- [x] Approved (amended 2026-12-17: requesting codes that are not onboarded, Stories 2 and 3; file limit 500; progress bars, Stories 2, 3 and 6; re-approved 2026-12-17; amended 2026-12-17: duration of a finished sync run, Story 6; re-approved 2026-12-17)
+- [x] Approved (amended 2026-12-17: requesting codes that are not onboarded, Stories 2 and 3; file limit 500; progress bars, Stories 2, 3 and 6; re-approved 2026-12-17; amended 2026-12-17: duration of a finished sync run, Story 6; re-approved 2026-12-17; amended 2026-12-17: deleting several codes in one action, Stories 5 and 8; re-approved 2026-12-17; amended 2026-12-17: removing the deletion summary when a new action starts, Story 8; re-approved 2026-12-17; amended 2026-12-17: deleting one code is confirmed and reported like deleting several, Stories 5 and 8; re-approved 2026-12-17)
 
 ## Introduction
 
@@ -15,8 +15,8 @@ their **EODHD code** (`<SYMBOL>.<EXCHANGE>`, e.g. `AAPL.US`, `MSFT.US`,
 this repository (`frontend/`), to manage the Market Database's internal
 list of EODHD codes (a table in its MySQL database) together with the
 Market Database's subscription in the `TradingItemStore`: bulk-adding
-codes from a CSV file, adding and deleting single codes, and viewing and
-triggering the `TradingItemStore` sync. All communication with the
+codes from a CSV file, adding single codes, deleting one or several codes,
+and viewing and triggering the `TradingItemStore` sync. All communication with the
 `TradingItemStore` goes through the `tis-client` library. How a sync run
 transfers price data is a separate feature (`store-sync-integration`); this
 feature only shows its status and lets the trader start it.
@@ -217,36 +217,133 @@ feature only shows its status and lets the trader start it.
 
 **Acceptance criteria:**
 
-- [ ] The trader can choose to delete any code shown in the list, one code
-      per action.
-- [ ] Because deleting removes price data, the desktop app asks the trader
-      to confirm, naming the code; cancelling leaves everything unchanged.
+- [ ] The trader can choose to delete any code shown in the list with the
+      delete control on its row, which deletes that code only, whatever is
+      selected. The selection is left as it is, except that a deleted code
+      is no longer part of it. Deleting selected codes is Story 8.
+- [ ] Deleting one code looks and works the same whether the trader uses the
+      control on its row or selects only that code and uses "Delete selected"
+      (Story 8). Both use Story 8's confirmation (stating one code and listing
+      it), progress bar and summary, and the same rules for when the summary
+      is removed.
+- [ ] The result of a delete, successful or failed, is shown only in that
+      summary. No other message or label reports it, e.g. no
+      "Deleted AAPL.US" below the list.
+- [ ] Because deleting removes price data, nothing is deleted before the
+      trader confirms; cancelling leaves everything unchanged.
 - [ ] On confirmation, the code is unsubscribed in the `TradingItemStore`
       via `tis-client`; only if that succeeds is the code removed from the
       internal list and all of its locally stored price data deleted.
-- [ ] If the `TradingItemStore` is unreachable or returns an error, the app
-      shows an error message naming the code, and the internal list and the
-      code's price data are left unchanged.
+- [ ] If the `TradingItemStore` is unreachable or returns an error, the
+      summary lists the code as failed with that reason, and the internal
+      list and the code's price data are left unchanged.
 - [ ] Unsubscribing a code that the `TradingItemStore` already reports as
       not subscribed is treated as success, and the local removal goes
       ahead.
 - [ ] If the `TradingItemStore` unsubscribe succeeds but removing the code
-      or its price data from the Market Database fails, the app shows an
-      error message naming the code and the code stays in the list (with
-      any price data not yet deleted). The `TradingItemStore` change is not
+      or its price data from the Market Database fails, the summary
+      lists the code as failed with that reason and the code stays in the
+      list (with any price data not yet deleted). The `TradingItemStore` change is not
       rolled back. Deleting the same code again completes the removal.
 - [ ] Removing a code from the internal list and deleting its price data
       succeed or fail together: after any delete attempt, the code either
       is still in the list, or is gone from the list with no price data
       left for it.
 - [ ] While a sync run is `running` (Story 6), deleting a code is not
-      possible: the delete control is disabled and a delete request is
-      rejected with a message saying a sync is in progress. This prevents
-      the sync from writing price data back for a deleted code.
+      possible: the delete controls are disabled, and a code whose delete was
+      already confirmed is listed in the summary as failed because a sync is
+      in progress. This prevents the sync from writing price data back for a
+      deleted code.
 - [ ] After a successful delete, the code no longer appears in the list and
       the Market Database returns no price data for it.
 - [ ] Deleting a code that is not in the internal list (e.g. deleted
-      concurrently) succeeds as a no-op: no error and no data changed.
+      concurrently) succeeds as a no-op: the summary lists it as deleted, and no data is
+      changed.
+
+#### Story 8: Delete several EODHD codes in one action
+
+> As a **trader**, I want to **select several codes in the list and delete
+> them in one action**, so that **I can clean up the list without deleting
+> and confirming each code separately**.
+
+**Acceptance criteria:**
+
+Selecting
+
+- [ ] The trader can select and deselect individual codes in the list, and
+      select a contiguous range of codes. There is no control or keyboard
+      shortcut that selects the whole list at once.
+- [ ] The app shows how many codes are selected.
+- [ ] When the list refreshes (e.g. after an add), codes that were selected
+      and are still in the list stay selected; newly added codes are not
+      selected.
+- [ ] A "Delete selected" control deletes the selected codes. It is disabled
+      when no code is selected, while a sync run is `running` (Story 6), and
+      while another delete is in progress. The delete controls on the rows
+      are also disabled while a delete is in progress. There is no limit on
+      the number of codes; one is enough.
+
+Confirming
+
+- [ ] The app asks the trader to confirm once per action. The confirmation
+      states the number of codes, lists every one of them (scrolling if they
+      do not fit), and says that their local price data is deleted.
+- [ ] Cancelling leaves the internal list, the price data, the
+      `TradingItemStore` subscription and the selection unchanged.
+- [ ] Exactly the codes listed in the confirmation are deleted, even if the
+      list or the selection changes afterwards.
+
+Deleting
+
+- [ ] Each code is deleted independently, under the same rules as in
+      Story 5: unsubscribed in the `TradingItemStore` first, then removed
+      from the internal list together with its price data. A code that fails
+      does not stop the remaining codes, and does not undo codes already
+      deleted.
+- [ ] No code is deleted while a sync run is `running`. If a sync run is
+      `running` when a code is about to be deleted (e.g. cron started it
+      after the trader confirmed), that code is reported as failed because a
+      sync is in progress, and is left unchanged.
+- [ ] While codes are being deleted, the app shows a progress bar that fills
+      from 0 to 100 % with the text "_n_ of _N_ codes processed", both
+      updated at least every 2 seconds. The rest of the app stays usable.
+      The bar is hidden when the deletion has ended.
+- [ ] If the app is closed during the deletion, the deletion stops: codes
+      already deleted stay deleted, and codes not yet processed are
+      unchanged. The code being processed at that moment is left in one of
+      the states Story 5 allows, and deleting it again completes it.
+
+Result
+
+- [ ] When the deletion has ended, a summary shows each code in exactly one
+      category, with the count per category:
+  - **Deleted** — gone from the internal list with its price data,
+    including a code that was no longer in the internal list when its turn
+    came;
+  - **Failed** — not deleted. Each failed code is listed with its reason: a
+    `TradingItemStore` error, a Market Database error, or a sync in
+    progress.
+- [ ] After the deletion, the list no longer shows the deleted codes,
+      without a manual refresh. Failed codes are still in the list, and those
+      that were selected stay selected, so that the trader can retry them with
+      one more action.
+- [ ] The summary stays visible until the trader starts a new action. It is
+      then removed at once, without waiting for that action to finish, and
+      leaves no empty summary behind. These actions remove it:
+  - deleting one code (Story 5) or several codes, once confirmed. The new
+    deletion shows its own summary when it has ended;
+  - submitting a file (Story 2), once its processing starts;
+  - adding a code (Story 3), once a well-formed code is submitted, whatever
+    the result of the add;
+  - starting a sync manually (Story 7), once the run has started.
+- [ ] The summary stays visible when no action starts: the trader cancels a
+      confirmation or the file selection, a blank or malformed code or an
+      invalid file is rejected, or a manual sync is refused.
+- [ ] The summary also stays visible when a sync is started by cron, when the
+      list or the sync status refreshes, and when the trader selects or
+      deselects codes.
+- [ ] Removing the summary changes neither the internal list nor the
+      selection: failed codes that are still in the list stay selected.
 
 ### Group D — TradingItemStore sync
 
@@ -322,7 +419,10 @@ feature only shows its status and lets the trader start it.
 - Multi-column CSV files; only one code per line is supported.
 - Exporting the internal list to a CSV file.
 - Replacing the internal list from a CSV file (a submission never deletes).
-- Bulk delete of multiple codes in one action.
+- Selecting the whole list with one control, and deleting codes listed in a
+  file.
+- A control to cancel a deletion of several codes after it is confirmed.
+- Undoing a delete.
 - Searching/browsing the `TradingItemStore` catalogue.
 - Subscribing by time interval/granularity; the unit of subscription is the
   EODHD code.

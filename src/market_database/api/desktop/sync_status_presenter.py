@@ -38,6 +38,7 @@ class SyncStopper(Protocol):
 
 class SyncStatusPresenter(QObject):
     sync_running_changed = Signal(bool)
+    action_started = Signal()
 
     def __init__(
         self,
@@ -92,10 +93,14 @@ class SyncStatusPresenter(QObject):
         self._show_message("")
         run_in_background(
             self._start_sync.execute,
-            lambda _r: self.refresh(),
+            self._sync_started,
             self._start_failed,
             owner=self._view,
         )
+
+    def _sync_started(self, _result: object) -> None:
+        self.action_started.emit()
+        self.refresh()
 
     def shutdown(self) -> None:
         """Stop polling for good and stop a manual run started by this process."""

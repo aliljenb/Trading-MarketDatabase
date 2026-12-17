@@ -4,6 +4,10 @@ from collections.abc import Callable, Generator, Iterable, Iterator, Mapping, Se
 from dataclasses import dataclass
 from datetime import UTC, datetime
 
+from market_database.application.subscribed_trading_item.deletion_job import (
+    CodeDeleter,
+    DeletionJob,
+)
 from market_database.application.subscribed_trading_item.dto import AddResultDto
 from market_database.application.subscribed_trading_item.import_job import ImportJob
 from market_database.domain.subscribed_trading_item.entities import SubscribedTradingItem
@@ -177,6 +181,11 @@ class AddTradingItem:
     def __init__(self, subscribe_codes: SubscribeCodes) -> None:
         self._subscribe_codes = subscribe_codes
 
+    @staticmethod
+    def validate(raw: str) -> None:
+        """Raise `MalformedEodhdCode` if `raw` is not a well-formed code; no outbound call."""
+        EodhdCode.parse(raw)
+
     def execute(self, raw: str) -> AddResultDto:
         code = EodhdCode.parse(raw)  # MalformedEodhdCode, before any outbound call
         summary = ImportSummary()
@@ -249,3 +258,16 @@ class DeleteTradingItem:
             self._gateway.unsubscribe([item.trading_item_id])
             self._price_data.purge(item.trading_item_id)
             self._repository.remove(code)
+
+
+class DeleteTradingItems:
+    """Starts a Deletion Job for the codes selected in one action."""
+
+    def __init__(self, deleter: CodeDeleter) -> None:
+        self._deleter = deleter
+
+    def start(self, codes: Sequence[str]) -> DeletionJob:
+        """Remove duplicates (keeping the first-seen order) and start the job on a copy."""
+        job = DeletionJob(list(dict.fromkeys(codes)), self._deleter)
+        job.start()
+        return job

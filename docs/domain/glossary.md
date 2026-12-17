@@ -26,6 +26,8 @@ use these terms. Updated during `/spec-design`.
 | Import Job | The background processing of one Trading Items file, in chunks, with progress and cancellation. |
 | Import outcome | The result for one submitted code: Added, Requested, Already present, Rejected – malformed, Rejected – unknown, Rejected – unsupported, or Failed. |
 | Import summary | The import outcome of every code in one submission. |
+| Deletion Job | The background deletion of the one or more codes of one delete action, one code at a time, with progress and cancellation. |
+| Deletion summary | The result for every code of one Deletion Job: deleted, or failed with a reason. |
 | Price data | The bars and corporate actions of a Trading Item, held locally in the `tis-client` MySQL sink. |
 | Sync Run | One run of the sync that brings local price data up to date with the `TradingItemStore`. It is triggered manually or by cron, and has a state of running, succeeded or failed. Owned by `store-sync-integration`. |
 | Sync status | The latest Sync Run as shown to the trader. Value object `SyncRunSnapshot`. |

@@ -5,3 +5,11 @@ New EODHD codes shall be added to the app's subscription to the TradingItemStore
 When the list is submitted, the app never deletes any EODHD codes.
 As a trader, I want to be able to see a list of the app's EODHD codes and be able to delete EODHD codes and manually add new ones.
 As a trader, I want to be able to see the status of the TradingItemStore sync.
+------------------------------------------------------------------------
+As a trader, I want to be able to select multiple subscribed trading item and delete them.
+------------------------------------------------------------------------
+If the deleted items view is shown, it shall be removed when any new action is performed, e.g. delete i single
+item, submit a file of codes, add a code or sync.
+------------------------------------------------------------------------
+If a single item is deleted, it shall be handled the same way as deleting multiple items, i.e. same confirmation
+dialog and the result shown in the same view. Now other labels (like today's "Deleted AAA.BB").
