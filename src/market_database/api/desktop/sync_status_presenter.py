@@ -6,7 +6,7 @@ from PySide6.QtCore import QObject, QTimer, Signal
 
 from market_database.api.desktop.background_task import run_in_background
 from market_database.api.desktop.sync_status_view import SyncStatusView
-from market_database.application.errors import SyncInProgress, SyncNotConfigured
+from market_database.application.errors import SyncInProgress
 from market_database.application.sync_run.dto import SyncStatusDto
 
 REFRESH_INTERVAL_MS = 5000
@@ -100,7 +100,6 @@ class SyncStatusPresenter(QObject):
         if isinstance(error, SyncInProgress):
             self._view.show_message("A sync is already in progress.")
             self.refresh()
-        elif isinstance(error, SyncNotConfigured):
-            self._view.show_message("Sync not configured.")
         else:
-            self._view.show_message(f"Could not start the sync ({type(error).__name__}).")
+            # Only the type: an exception's text may hold a connection URL or an API key.
+            self._view.show_message(f"Could not start sync: {type(error).__name__}")

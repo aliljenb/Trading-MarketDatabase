@@ -65,3 +65,119 @@ def test_snapshot_is_frozen() -> None:
     snapshot = SyncRunSnapshot(SyncRunState.RUNNING, SyncRunTrigger.MANUAL, START)
     with pytest.raises(dataclasses.FrozenInstanceError):
         snapshot.error = "x"  # type: ignore[misc]
+
+
+# --- SyncRunId, VerificationCounts, UnrepairedDrift, VerificationResult (store-sync-integration)
+
+from market_database.domain.subscribed_trading_item.value_objects import TradingItemId
+from market_database.domain.sync_run.exceptions import InvalidSyncRunData
+from market_database.domain.sync_run.value_objects import (
+    SyncRunId,
+    UnrepairedDrift,
+    VerificationCounts,
+    VerificationResult,
+)
+
+
+def test_a_valid_run_id() -> None:
+    assert SyncRunId("0123456789abcdef0123456789abcdef").value == "0123456789abcdef0123456789abcdef"
+
+
+@pytest.mark.parametrize(
+    "raw",
+    ["", "abc", "a" * 31, "a" * 33, "A" * 32, "g" * 32, "0123456789abcdef0123456789abcde-"],
+)
+def test_an_invalid_run_id(raw: str) -> None:
+    with pytest.raises(InvalidSyncRunData):
+        SyncRunId(raw)
+
+
+def test_new_run_ids_are_valid_and_distinct() -> None:
+    ids = {SyncRunId.new() for _ in range(50)}
+    assert len(ids) == 50
+
+
+def test_zero_counts_are_valid() -> None:
+    counts = VerificationCounts(0, 0)
+    assert (counts.trading_items_checked, counts.months_repaired) == (0, 0)
+
+
+@pytest.mark.parametrize("args", [(-1, 0), (0, -1)])
+def test_negative_counts_are_rejected(args: tuple[int, int]) -> None:
+    with pytest.raises(InvalidSyncRunData):
+        VerificationCounts(*args)
+
+
+A = TradingItemId("itm_a")
+B = TradingItemId("itm_b")
+
+
+def test_drift_with_months_only_actions_only_and_both() -> None:
+    assert UnrepairedDrift(A, months=("2026-11",)).corporate_actions is False
+    assert UnrepairedDrift(A, corporate_actions=True).months == ()
+    both = UnrepairedDrift(A, months=("2026-11", "2026-12"), corporate_actions=True)
+    assert both.months == ("2026-11", "2026-12")
+
+
+def test_an_empty_drift_entry_is_rejected() -> None:
+    with pytest.raises(InvalidSyncRunData):
+        UnrepairedDrift(A)
+
+
+@pytest.mark.parametrize(
+    "months",
+    [("2026-12", "2026-11"), ("2026-11", "2026-11"), ("2026-13",), ("26-11",), ("2026-1",), ("x",)],
+)
+def test_unsorted_or_badly_formatted_months_are_rejected(months: tuple[str, ...]) -> None:
+    with pytest.raises(InvalidSyncRunData):
+        UnrepairedDrift(A, months=months)
+
+
+def codes(item_id: TradingItemId) -> str:
+    return {"itm_a": "MSFT.US", "itm_b": "AAPL.US"}.get(item_id.value, item_id.value)
+
+
+def test_a_result_without_drift_is_clean() -> None:
+    assert VerificationResult(VerificationCounts(3, 1)).is_clean
+
+
+def test_the_failure_message_for_a_mixed_case_is_sorted_by_code_not_id() -> None:
+    result = VerificationResult(
+        VerificationCounts(2, 0),
+        unrepaired=(
+            UnrepairedDrift(A, corporate_actions=True),  # MSFT.US, id sorts first
+            UnrepairedDrift(B, months=("2026-11", "2026-12")),  # AAPL.US
+        ),
+    )
+    assert not result.is_clean
+    assert result.failure_message(codes) == (
+        "Verification failed: AAPL.US 2026-11, 2026-12; MSFT.US corporate actions"
+    )
+
+
+def test_an_item_with_months_and_corporate_actions() -> None:
+    result = VerificationResult(
+        VerificationCounts(1, 0),
+        unrepaired=(UnrepairedDrift(B, months=("2026-12",), corporate_actions=True),),
+    )
+    assert result.failure_message(codes) == (
+        "Verification failed: AAPL.US 2026-12, corporate actions"
+    )
+
+
+def test_code_of_can_fall_back_to_the_id() -> None:
+    result = VerificationResult(
+        VerificationCounts(1, 0),
+        unrepaired=(UnrepairedDrift(TradingItemId("itm_zzz"), months=("2026-12",)),),
+    )
+    assert result.failure_message(lambda item_id: item_id.value) == (
+        "Verification failed: itm_zzz 2026-12"
+    )
+
+
+def test_a_rebuilt_result_cannot_have_unrepaired_drift() -> None:
+    with pytest.raises(InvalidSyncRunData):
+        VerificationResult(
+            VerificationCounts(1, 0), (UnrepairedDrift(A, months=("2026-12",)),), rebuilt=True
+        )
+    assert VerificationResult(VerificationCounts(1, 0), rebuilt=True).is_clean

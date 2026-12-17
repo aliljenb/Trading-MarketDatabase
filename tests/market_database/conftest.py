@@ -2,12 +2,26 @@
 
 import os
 from collections.abc import Iterator
+from pathlib import Path
 from urllib.parse import unquote, urlsplit
 
 import pymysql
 import pytest
 
 PROJECT_TABLES = ("subscribed_trading_items", "sync_runs")
+
+
+@pytest.fixture(autouse=True)
+def home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """Give every test its own home folder.
+
+    `tis-client` keeps snapshot downloads under `~/.cache/tis-client/<subscription>`, so without
+    this a test would share that folder with a real sync.
+    """
+    folder = tmp_path / "home"
+    folder.mkdir()
+    monkeypatch.setenv("HOME", str(folder))
+    return folder
 
 
 @pytest.fixture

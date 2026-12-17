@@ -6,7 +6,7 @@ from pytestqt.qtbot import QtBot
 
 from market_database.api.desktop.sync_status_presenter import SyncStatusPresenter
 from market_database.api.desktop.sync_status_view import SyncStatusView
-from market_database.application.errors import SyncInProgress
+from market_database.application.errors import PersistenceError, SyncInProgress
 from market_database.application.sync_run.dto import SyncStatusDto
 
 START = datetime(2026, 12, 17, 10, 0, tzinfo=UTC)
@@ -132,13 +132,33 @@ def test_sync_in_progress_is_explained_and_the_status_refreshed(qtbot: QtBot) ->
     presenter.shutdown()
 
 
-def test_other_start_errors_are_shown(qtbot: QtBot) -> None:
+@pytest.mark.parametrize(
+    ("error", "expected"),
+    [
+        (PersistenceError(RuntimeError("db down")), "Could not start sync: PersistenceError"),
+        (RuntimeError("bug"), "Could not start sync: RuntimeError"),
+    ],
+)
+def test_other_start_errors_show_the_type_name(
+    qtbot: QtBot, error: Exception, expected: str
+) -> None:
     status = FakeStatus(None)
-    presenter, view, _, _, _ = build(qtbot, status, FakeStarter(error=RuntimeError("bug")))
+    presenter, view, _, _, _ = build(qtbot, status, FakeStarter(error=error))
     presenter.start()
     qtbot.waitUntil(lambda: status.calls == 1, timeout=5000)
     view.click_sync_now()
-    qtbot.waitUntil(lambda: "RuntimeError" in view.message(), timeout=5000)
+    qtbot.waitUntil(lambda: view.message() == expected, timeout=5000)
+
+
+def test_a_start_error_never_shows_the_exceptions_text(qtbot: QtBot) -> None:
+    status = FakeStatus(None)
+    error = RuntimeError("mysql+pymysql://user:sk-secret@host/db")
+    presenter, view, _, _, _ = build(qtbot, status, FakeStarter(error=error))
+    presenter.start()
+    qtbot.waitUntil(lambda: status.calls == 1, timeout=5000)
+    view.click_sync_now()
+    qtbot.waitUntil(lambda: "Could not start sync" in view.message(), timeout=5000)
+    assert "sk-secret" not in view.message()
 
 
 def test_an_unavailable_trigger_disables_the_button(qtbot: QtBot) -> None:

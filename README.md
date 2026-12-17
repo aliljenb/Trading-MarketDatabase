@@ -48,8 +48,90 @@ code 1.
 PYTHONPATH=src python -m market_database.api.desktop
 ```
 
-"Sync now" is disabled and shows "Sync not configured" until the `store-sync-integration`
-feature is built.
+"Sync now" starts a Sync Run in the background. The status panel shows the latest run and the
+last successful one. If you close the window during a run, the run is stopped and recorded as
+failed with the error "Interrupted".
+
+## Scheduled sync
+
+One command runs one Sync Run and exits. It catches the local copy up with the
+`TradingItemStore`, then verifies the last 3 months of price data and repairs what differs
+(it rebuilds the copy when too much differs). Run it from cron or launchd.
+
+```bash
+PYTHONPATH=src python -m market_database.api.cli.sync
+```
+
+It reads the same five environment variables as the desktop app (see **Configure**). A
+missing variable is named on stderr and the command exits before it touches anything.
+
+It writes exactly two lines to stderr for a normal run, `Sync Run started (trigger=cron)` and
+then `Sync Run succeeded` or `Sync Run failed: <reason>`. The API key is never written.
+
+| Exit code | Meaning |
+|-----------|---------|
+| `0` | The run succeeded: the local copy is in sync and verified |
+| `1` | The run failed, a setting is missing, the result could not be saved, or something unexpected went wrong |
+| `2` | Skipped: another sync (the desktop app or another cron run) holds the sync lock |
+
+Only one sync runs at a time. A skipped run (exit `2`) is normal when a run is still going.
+
+### Example: crontab
+
+Every weekday at 18:30, after the markets close. Cron doesn't load your shell's environment,
+so this reads the settings from `sync.env`: one `NAME=value` per line, with quotes around a
+value that contains `&`, `;`, `$` or spaces. `set -a` passes them on to the command. The file
+holds your API key, so it is in `.gitignore`; run `chmod 600 sync.env` too.
+
+```cron
+30 18 * * 1-5 cd /path/to/Trading-MarketDatabase && set -a && . ./sync.env && set +a && PYTHONPATH=src .venv/bin/python -m market_database.api.cli.sync 2>> sync.log
+```
+
+### Example: launchd (macOS)
+
+Save as `~/Library/LaunchAgents/com.example.market-database-sync.plist`, then run
+`launchctl load ~/Library/LaunchAgents/com.example.market-database-sync.plist`.
+
+```xml
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>com.example.market-database-sync</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>/path/to/Trading-MarketDatabase/.venv/bin/python</string>
+    <string>-m</string>
+    <string>market_database.api.cli.sync</string>
+  </array>
+  <key>WorkingDirectory</key>
+  <string>/path/to/Trading-MarketDatabase</string>
+  <key>EnvironmentVariables</key>
+  <dict>
+    <key>PYTHONPATH</key>
+    <string>src</string>
+    <key>MARKET_DB_MYSQL_URL</key>
+    <string>mysql+pymysql://user:password@localhost/market_database</string>
+    <key>TIS_BASE_URL</key>
+    <string>https://tis.example</string>
+    <key>TIS_API_KEY</key>
+    <string>your-api-key</string>
+    <key>TIS_SUBSCRIPTION</key>
+    <string>market-database</string>
+  </dict>
+  <key>StartCalendarInterval</key>
+  <dict>
+    <key>Hour</key>
+    <integer>18</integer>
+    <key>Minute</key>
+    <integer>30</integer>
+  </dict>
+  <key>StandardErrorPath</key>
+  <string>/path/to/Trading-MarketDatabase/sync.log</string>
+</dict>
+</plist>
+```
 
 ## Development
 
