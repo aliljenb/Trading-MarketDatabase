@@ -178,7 +178,7 @@ They import only the standard library and other domain modules.
 - [x] **D10** `price_data_store.py` — define the `PriceDataStore` protocol
       (`purge(trading_item_id: TradingItemId) -> None`, raises
       `PersistenceError`) per design § Repository Interfaces (Story 5).
-- [ ] **D10t** Covered by F1t (the in-memory fake must satisfy the
+- [x] **D10t** Covered by F1t (the in-memory fake must satisfy the
       protocol under `mypy`) and I7t (the real adapter).
 - [x] **D11** `src/domain/sync_run/value_objects.py` — implement
       `SyncRunState` (`RUNNING`, `SUCCEEDED`, `FAILED`),
@@ -198,7 +198,7 @@ They import only the standard library and other domain modules.
       `SyncExclusion` protocol (`hold() -> AbstractContextManager[None]`;
       raises `SyncInProgress` when already taken) per design §
       Repository Interfaces (Story 5).
-- [ ] **D13t** Covered by F1t and I8t.
+- [x] **D13t** Covered by F1t and I8t.
 - [x] **D14** `src/domain/sync_run/sync_status_reader.py` — define the
       `SyncStatusReader` protocol (`latest()` and `latest_succeeded()`,
       both `-> SyncRunSnapshot | None`) per design § Repository
@@ -355,21 +355,21 @@ All files are under `src/infrastructure/`.
       required variable missing, then empty; the prefix default; the API
       key value never appears in the exception message or in `repr` of
       `MissingSetting`.
-- [ ] **I3** `db/connection.py` — implement `ConnectionFactory(url)`:
+- [x] **I3** `db/connection.py` — implement `ConnectionFactory(url)`:
       parses `mysql+pymysql://user:pass@host:port/db` (standard library
       only; no `tis-client` internals) and `open()` returns a PyMySQL
       connection with `utf8mb4` and autocommit off. Per design §
       Persistence (Connections).
-- [ ] **I3t** `tests/infrastructure/db/test_connection.py` — URL parsing
+- [x] **I3t** `tests/infrastructure/db/test_connection.py` — URL parsing
       (user, password with special characters, default port, database
       name, a bad scheme rejected) as a unit test. An integration test
       opens a connection to `MARKET_DB_TEST_MYSQL_URL` and runs
       `SELECT 1`.
-- [ ] **I4** `db/schema.py` — implement `ensure_schema(factory)` creating
+- [x] **I4** `db/schema.py` — implement `ensure_schema(factory)` creating
       `subscribed_trading_items` with the DDL in design § Persistence,
       using `CREATE TABLE IF NOT EXISTS`. (The `sync_runs` table is added
       to this function by `store-sync-integration`'s tasks.)
-- [ ] **I4t** `tests/infrastructure/db/test_schema.py` — integration:
+- [x] **I4t** `tests/infrastructure/db/test_schema.py` — integration:
       run twice without error, the table exists with the primary key on
       `eodhd_code`.
 - [x] **I5** `tis/sink_factory.py` — implement `build_sink(settings) ->
@@ -379,30 +379,30 @@ All files are under `src/infrastructure/`.
 - [x] **I5t** `tests/infrastructure/tis/test_sink_factory.py` — returns a
       `MySqlSink` with the configured prefix, makes no connection when
       built, and an invalid prefix raises `SinkConfigurationError`.
-- [ ] **I6** `repositories/mysql_subscribed_trading_item_repository.py` —
+- [x] **I6** `repositories/mysql_subscribed_trading_item_repository.py` —
       implement `MySqlSubscribedTradingItemRepository(factory)`: `add`
       with `INSERT IGNORE`, `remove` with `DELETE`, `present` with
       `SELECT … WHERE eodhd_code IN (…)`, `list_all` ordered by
       `eodhd_code`, `get`; every `pymysql.MySQLError` becomes
       `PersistenceError` (design § Repository Implementations).
-- [ ] **I6t** `tests/infrastructure/repositories/test_mysql_subscribed_trading_item_repository.py`
+- [x] **I6t** `tests/infrastructure/repositories/test_mysql_subscribed_trading_item_repository.py`
       — integration: runs `SubscribedTradingItemRepositoryContract` (D8t)
       against MySQL, UTC round trip of `added_at`, and an unreachable
       server raises `PersistenceError`.
-- [ ] **I7** `tis/price_data_store.py` — implement
+- [x] **I7** `tis/price_data_store.py` — implement
       `TisPriceDataStore(sink)`: `purge(id)` runs
       `with sink.transaction() as tx: tx.remove_trading_item(id,
       RemovalPolicy.PURGE)`; `SinkError` becomes `PersistenceError`
       (design § Repository Implementations, Story 5).
-- [ ] **I7t** `tests/infrastructure/tis/test_price_data_store.py` —
+- [x] **I7t** `tests/infrastructure/tis/test_price_data_store.py` —
       integration: write bars for two items, purge one, only the other's
       bars remain; purging an unknown id is not an error.
-- [ ] **I8** `tis/sync_exclusion.py` — implement
+- [x] **I8** `tis/sync_exclusion.py` — implement
       `TisSyncExclusion(sink)`: `hold()` is a context manager calling
       `sink.acquire_lock(owner="market-database-desktop")`; `SinkLocked`
       becomes `SyncInProgress`; the lock is released on exit, also after
       an exception (design § Repository Implementations, Story 5).
-- [ ] **I8t** `tests/infrastructure/tis/test_sync_exclusion.py` —
+- [x] **I8t** `tests/infrastructure/tis/test_sync_exclusion.py` —
       integration: `hold()` works alone; with a lock held by a second
       `MySqlSink` it raises `SyncInProgress`; after the block the lock is
       free again.
@@ -528,7 +528,7 @@ Design). Names follow the glossary.
 
 ## End-to-end check and documentation
 
-- [ ] **E1** `tests/test_subscription_flow.py` — integration: wire the
+- [x] **E1** `tests/test_subscription_flow.py` — integration: wire the
       real repository, `TisPriceDataStore` and `TisSyncExclusion` over
       MySQL with the gateway over `FakeStore`. Add three codes, list them,
       delete one while a second sink holds the lock (rejected, nothing
