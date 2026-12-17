@@ -4,7 +4,7 @@
 
 - [x] Draft
 - [x] In Review
-- [x] Approved (amended 2026-12-17: requesting codes, file limit 500, progress bars; re-approved 2026-12-17)
+- [x] Approved (amended 2026-12-17: requesting codes, file limit 500, progress bars, failed lookup message; re-approved 2026-12-17)
 
 ## Overview
 
@@ -113,6 +113,7 @@ unless noted.
 | `UnknownEodhdCode(code)` | the `TradingItemStore` refuses a request because the code is not in its Symbols (Stories 2 and 3) |
 | `UnsupportedEodhdCode(code, reason)` | the `TradingItemStore` refuses a request because of the code's exchange or asset type (Stories 2 and 3). `reason` is the enum `UnsupportedReason` (`EXCHANGE`, `ASSET_TYPE`) in the same module. |
 | `RequestNotPermitted(cause)` | the `TradingItemStore` refuses a request because the API key may not request trading items (Stories 2 and 3). A subclass of `TradingItemStoreError`, so code that handles any store failure also handles this one. |
+| `LookupFailed(cause)` | the read-only lookup of a code fails, or gives no answer for it, so it is unknown whether the code is onboarded (Story 3). A subclass of `TradingItemStoreError`, like `RequestNotPermitted`. |
 | `TradingItemStoreError(cause)` | any `TradingItemStore` failure, including unreachable, timeout or an error response. Raised by the `TradingItemStoreGateway` adapter so `tis-client` exceptions never reach the domain or application layers. |
 | `PersistenceError(cause)` | the Market Database rejects a read or write on the internal list or price data (Story 4/5 local-failure paths) |
 | `SyncInProgress` (`domain/sync_run/exceptions.py`) | a delete or a sync start is attempted while a Sync Run holds the sink lock (Stories 5 and 7) |
@@ -140,6 +141,7 @@ Other ports (not repositories), each in its own module:
     frozen dataclass in the same module, with `resolved: Mapping[EodhdCode,
     TradingItemId]` and `unknown: frozenset[EodhdCode]`.
     `unknown` means "not onboarded": the code may still be onboardable.
+    Every failure is raised as `LookupFailed`.
   - `request(code: EodhdCode) -> TradingItemId`: onboards the code and
     adds it to the Subscription, both or neither. A code that has been
     onboarded in the meantime counts as success, so a retry is safe. It
@@ -191,7 +193,7 @@ except `StartManualSync` and `StopManualSync`
 | Command | Input DTO | Domain objects touched | Output |
 |--------|-----------|--------------------------|--------|
 | `SubscribeCodes.execute(codes)` | `Sequence[EodhdCode]` (at most one chunk) | repository `present`/`add`, gateway `resolve`/`subscribe`/`request`, `SubscribedTradingItem.subscribed`, `ImportSummary` | `Iterator[SubscribeResult]`. This is the shared core of Stories 2–4; its steps are listed under § Subscribing a chunk. |
-| `AddTradingItem.execute(raw)` | `str` | `EodhdCode.parse`, `SubscribeCodes` | `AddResultDto` with `outcome` `"added"`, `"requested"` or `"already_present"`. `MalformedEodhdCode` is raised before any outbound call. For a rejected or failed code it raises the cause from the `SubscribeResult`: `UnknownEodhdCode`, `UnsupportedEodhdCode`, `RequestNotPermitted`, `TradingItemStoreError` or `PersistenceError`. |
+| `AddTradingItem.execute(raw)` | `str` | `EodhdCode.parse`, `SubscribeCodes` | `AddResultDto` with `outcome` `"added"`, `"requested"` or `"already_present"`. `MalformedEodhdCode` is raised before any outbound call. For a rejected or failed code it raises the cause from the `SubscribeResult`: `UnknownEodhdCode`, `UnsupportedEodhdCode`, `RequestNotPermitted`, `LookupFailed`, `TradingItemStoreError` or `PersistenceError`. |
 | `ImportTradingItemsFile.start(content)` | `bytes` | `TradingItemsFile.parse` | `ImportJob`. Parsing errors (`UnreadableTradingItemsFile`, `EmptyTradingItemsFile`, `TooManyCodes`) are raised synchronously, before any change. On success it returns a started job. |
 | `ImportJob` (`application/subscribed_trading_item/import_job.py`) | built by `ImportTradingItemsFile` | `TradingItemsFile`, `SubscribeCodes`, `ImportSummary` | Runs on a `threading.Thread(daemon=True)`. It first records every malformed line as `REJECTED_MALFORMED`, then calls `SubscribeCodes` on chunks of `CHUNK_SIZE = 50`. It merges each `SubscribeResult` as it arrives and adds its codes to `processed`. After each result, and between chunks, it checks a cancel flag. If a chunk raises an unexpected exception, the chunk's codes without an outcome become `FAILED` and the job carries on. Once a result's causes contain `RequestNotPermitted`, the job sets `request_not_permitted`. `progress() -> ImportProgressDto` is safe to call from another thread because it takes a lock. `cancel()` stops the job after the step in progress. `wait(timeout)` waits for the job to end. |
 | `DeleteTradingItem.execute(raw)` | `str` | `SyncExclusion.hold`, repository `get`/`remove`, gateway `unsubscribe`, `PriceDataStore.purge` | `None`. Inside `hold()`: `get`, and return if absent (no-op); otherwise `unsubscribe([id])`, then `purge(id)`, then `remove(code)`. Any exception stops the sequence, and the steps already done stay done. The fixed order guarantees Story 5's rule that the code is "still in the list, or gone with no price data". A retry finishes the job, because `unsubscribe` and `purge` are idempotent. |
@@ -208,9 +210,10 @@ the chunk. It replaces today's `execute` and `execute_detailed`.
 
 1. Read the codes already present → `ALREADY_PRESENT`. A
    `PersistenceError` here makes the whole chunk `FAILED`.
-2. Resolve the rest in one call. A `TradingItemStoreError` makes them all
-   `FAILED`, and nothing is requested: a failed lookup says nothing about
-   whether a code is onboarded (Story 3).
+2. Resolve the rest in one call. `LookupFailed` makes them all `FAILED`,
+   and nothing is requested: a failed lookup says nothing about whether a
+   code is onboarded (Story 3). If the answer leaves out a code, only that
+   code is `FAILED`, with `LookupFailed` as its cause.
 3. Subscribe all resolved ids in one call and `add` each code → `ADDED`.
    If the call fails, the resolved codes are `FAILED`. If one `add`
    raises `PersistenceError`, that one code is `FAILED`.
@@ -307,7 +310,7 @@ These are frozen dataclasses of primitives and live in
 | Adapter | Implements | Notes |
 |---------|-----------|-------|
 | `MySqlSubscribedTradingItemRepository` (`infrastructure/repositories/mysql_subscribed_trading_item_repository.py`) | `SubscribedTradingItemRepository` | `add` uses `INSERT IGNORE`. `remove` uses `DELETE`. `present` uses `SELECT … WHERE eodhd_code IN (…)`. PyMySQL errors are mapped to `PersistenceError`. |
-| `TisTradingItemStoreGateway` (`infrastructure/tis/trading_item_store_gateway.py`) | `TradingItemStoreGateway` | Wraps `StoreApi` (a `StoreClient` in production, `FakeStore` in tests) and maps `resolve_trading_items(codes=…)`, `request_trading_item(code, subscribe=[subscription])`, `add_to_subscription` and `remove_from_subscription`. Request refusals are mapped by `request_refusals.py`; every other `StoreApiError` is mapped to `TradingItemStoreError`. The store returns full `Subscription`s; the adapter ignores them. |
+| `TisTradingItemStoreGateway` (`infrastructure/tis/trading_item_store_gateway.py`) | `TradingItemStoreGateway` | Wraps `StoreApi` (a `StoreClient` in production, `FakeStore` in tests) and maps `resolve_trading_items(codes=…)`, `request_trading_item(code, subscribe=[subscription])`, `add_to_subscription` and `remove_from_subscription`. Request refusals are mapped by `request_refusals.py`. Any failure of `resolve_trading_items`, including a malformed answer, is mapped to `LookupFailed`; every other failure is mapped to `TradingItemStoreError`. The store returns full `Subscription`s; the adapter ignores them. |
 | `request_refusals.py` (`infrastructure/tis/request_refusals.py`, `refusal_of(code, error)`) | none (helper of the gateway) | Maps a `StoreApiError` to a domain exception by its problem code, or returns `None` if it is not a refusal: `unknown_provider_symbol` → `UnknownEodhdCode`; `unsupported_exchange` and `unsupported_asset_type` → `UnsupportedEodhdCode`; `insufficient_scope` → `RequestNotPermitted`. An invalid key (401) and `subscription_forbidden` are not refusals, so they stay a `TradingItemStoreError`. |
 | `TisPriceDataStore` (`infrastructure/tis/price_data_store.py`) | `PriceDataStore` | `with sink.transaction() as tx: tx.remove_trading_item(id, RemovalPolicy.PURGE)` |
 | `TisSyncExclusion` (`infrastructure/tis/sync_exclusion.py`) | `SyncExclusion` | `sink.acquire_lock(owner="market-database-desktop")` wraps the delete. `tis_client.sinks.SinkLocked` is mapped to `SyncInProgress`. The lock is released on exit. |
@@ -369,11 +372,17 @@ read from the Market Database.
 | `UnsupportedEodhdCode`, `EXCHANGE` | "{code} can't be added: the TradingItemStore doesn't support its exchange." |
 | `UnsupportedEodhdCode`, `ASSET_TYPE` | "{code} can't be added: the TradingItemStore doesn't support its asset type." |
 | `RequestNotPermitted` (manual) | "Could not add {code}: the API key may not request trading items. It needs the scope trading_items:request." |
+| `LookupFailed` (manual) | "{code} could not be checked: the TradingItemStore call failed. Nothing was changed. Try again." |
 | Import note, at least one `REQUESTED` | "Price data for the requested codes arrives with a later sync." |
 | Import note, `request_not_permitted` | "Codes that aren't onboarded failed: the API key may not request trading items. It needs the scope trading_items:request." |
 
-The other messages are unchanged. The presenter checks
-`RequestNotPermitted` before its base class `TradingItemStoreError`. The
+The other messages are unchanged. A `TradingItemStoreError` that is not a
+`LookupFailed` comes from the subscribe or request call, so it keeps "Could
+not add {code}: …". That text doesn't say that nothing was changed, because
+the store may have subscribed the code before the failure. An import shows
+no separate text for a failed lookup: the codes are counted as Failed. The
+presenter checks `RequestNotPermitted` and `LookupFailed` before their base
+class `TradingItemStoreError`. The
 summary table labels the new outcomes "Requested" and "Rejected -
 unsupported". `application/errors.py` re-exports the new exceptions and
 `UnsupportedReason`.
@@ -404,6 +413,7 @@ without being stored. Resubmitting the file repairs those codes
 | `SyncRunSnapshot` | Describes the most recent Sync Run as read by this feature. |
 | `subscribed_trading_item/exceptions.py` | Declares this aggregate's domain errors. |
 | `UnsupportedReason` | Names why the store doesn't support a code. |
+| `LookupFailed` | Reports that a code could not be checked in the store. |
 | `SubscribedTradingItemRepository` | Port for persisting Subscribed Trading Items. |
 | `TradingItemStoreGateway` | Port for this context's calls to the `TradingItemStore`. |
 | `PriceDataStore` | Port for deleting local price data of one Trading Item. |
@@ -415,6 +425,8 @@ without being stored. Resubmitting the file repairs those codes
 | `AddTradingItem` | Runs the manual-add use case for one raw input. |
 | `ImportTradingItemsFile` | Starts an Import Job for a submitted file. |
 | `ImportJob` | Runs one file's import in the background. |
+| `ChunkSubscriber` (`import_job.py`) | Protocol for the one call `ImportJob` makes to `SubscribeCodes`. |
+| `StepResult` (`import_job.py`) | Protocol for what `ImportJob` reads from a `SubscribeResult`. |
 | `DeleteTradingItem` | Runs the delete sequence for one code. |
 | `ListSubscribedTradingItems` | Returns the internal list for display. |
 | `GetSyncStatus` / `StartManualSync` / `StopManualSync` | Each forwards one sync use case to its port. |
@@ -432,6 +444,7 @@ without being stored. Resubmitting the file repairs those codes
 | `composition.py` | Builds the desktop app's object graph. |
 | Each `*_view.py` | Renders one panel. |
 | Each `*_presenter.py` | Mediates between one panel's view and its use cases. |
+| `format_elapsed` (`elapsed_time.py`) | Formats how long a Sync Run has been running. |
 | `MainWindow` | Composes the panels into one window. |
 
 ## Testing Strategy
@@ -455,6 +468,8 @@ Tests mirror `src/` under `tests/market_database/…`.
     `FakeStore.add_listings` and refusals through `fail_next`
   - a request subscribes the code in the same call, and a failed lookup
     requests nothing
+  - a failed lookup and a code missing from the answer have `LookupFailed`
+    as cause; a failed subscribe or request call doesn't
   - one failed request leaves the other codes unaffected, while
     `RequestNotPermitted` stops further requests in the chunk
   - a requested code whose local `add` fails is `ADDED` on retry
