@@ -31,7 +31,6 @@
 
 | Package | Purpose |
 |---------|---------|
-| PyQt6   | Desktop GUI toolkit |=======
 | `tis-client[http,mysql]` (≥ 0.18.0) | `TradingItemStore` HTTP client, sync engine and MySQL sink; brings in `httpx`, `PyMySQL` and `pydantic` |
 | `PySide6` | Native desktop UI (`src/market_database/api/desktop/`) |
 
