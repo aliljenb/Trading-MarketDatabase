@@ -8,6 +8,7 @@ from market_database.application.subscribed_trading_item.dto import AddResultDto
 from market_database.application.subscribed_trading_item.import_job import ImportJob
 from market_database.domain.subscribed_trading_item.entities import SubscribedTradingItem
 from market_database.domain.subscribed_trading_item.exceptions import (
+    LookupFailed,
     PersistenceError,
     RequestNotPermitted,
     TradingItemStoreError,
@@ -117,9 +118,7 @@ class SubscribeCodes:
                 elif code in resolution.unknown:
                     unresolved.append(code)
                 else:
-                    step.fail(
-                        [code], TradingItemStoreError("the store gave no answer for the code")
-                    )
+                    step.fail([code], LookupFailed("the store gave no answer for the code"))
             self._subscribe_and_store(ids, step)
         if not step.is_empty():
             yield step.result()

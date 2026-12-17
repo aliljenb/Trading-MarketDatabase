@@ -7,6 +7,7 @@ from tis_client.application.ports.store_api import StoreApi
 from tis_client.application.ports.store_api_errors import StoreApiError
 
 from market_database.domain.subscribed_trading_item.exceptions import (
+    LookupFailed,
     MalformedTradingItemId,
     TradingItemStoreError,
 )
@@ -42,7 +43,7 @@ class TisTradingItemStoreGateway:
                 unknown=frozenset(EodhdCode(code) for code in response.unknown),
             )
         except (*_Failure, MalformedTradingItemId) as error:
-            raise TradingItemStoreError(error) from error
+            raise LookupFailed(error) from error
 
     def request(self, code: EodhdCode) -> TradingItemId:
         try:

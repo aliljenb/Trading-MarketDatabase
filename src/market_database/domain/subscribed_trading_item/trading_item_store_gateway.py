@@ -22,7 +22,10 @@ class TradingItemStoreGateway(Protocol):
     """Every method raises `TradingItemStoreError` on failure."""
 
     def resolve(self, codes: Sequence[EodhdCode]) -> Resolution:
-        """`unknown` means "not onboarded": such a code may still be onboardable."""
+        """`unknown` means "not onboarded": such a code may still be onboardable.
+
+        Every failure is raised as `LookupFailed`.
+        """
         ...
 
     def request(self, code: EodhdCode) -> TradingItemId:

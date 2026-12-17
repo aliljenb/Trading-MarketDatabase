@@ -7,6 +7,7 @@ real. Needs `MARKET_DB_TEST_MYSQL_URL` (a database whose name contains "test").
 from datetime import date
 
 import pytest
+from tis_client.application.ports.store_api_errors import TransientError
 from tis_client.sinks.mysql import MySqlSink
 
 from market_database.application.subscribed_trading_item.commands import (
@@ -18,6 +19,7 @@ from market_database.application.subscribed_trading_item.commands import (
 from market_database.application.subscribed_trading_item.queries import (
     ListSubscribedTradingItems,
 )
+from market_database.domain.subscribed_trading_item.exceptions import LookupFailed
 from market_database.domain.sync_run.exceptions import SyncInProgress
 from market_database.infrastructure.db.connection import ConnectionFactory
 from market_database.infrastructure.db.schema import ensure_schema
@@ -165,3 +167,24 @@ def test_a_code_that_is_not_onboarded_is_requested_and_a_file_can_request_more(
         assert len(members(store)) == 3
     finally:
         second.close()
+
+
+def test_a_failed_lookup_changes_nothing_and_the_same_add_works_afterwards(
+    mysql_url: str, table_prefix: str, clean_database: None
+) -> None:
+    store = make_store([], listings=["NVDA.US"])
+    app = App(mysql_url, table_prefix, store)
+    try:
+        store.fail_next(TransientError("down"), method="resolve_trading_items")
+        with pytest.raises(LookupFailed):
+            app.add.execute("NVDA.US")
+        assert app.list.execute() == []
+        assert "request_trading_item" not in [name for name, _ in store.calls]
+        assert members(store) == []
+
+        # The failure is gone: the same add requests the code.
+        assert app.add.execute("NVDA.US").outcome == "requested"
+        assert [dto.code for dto in app.list.execute()] == ["NVDA.US"]
+        assert len(members(store)) == 1
+    finally:
+        app.close()

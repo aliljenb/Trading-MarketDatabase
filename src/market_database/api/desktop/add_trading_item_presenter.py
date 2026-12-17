@@ -7,6 +7,7 @@ from PySide6.QtCore import QObject, Signal
 from market_database.api.desktop.add_trading_item_view import AddTradingItemView
 from market_database.api.desktop.background_task import run_in_background
 from market_database.application.errors import (
+    LookupFailed,
     MalformedEodhdCode,
     PersistenceError,
     RequestNotPermitted,
@@ -73,6 +74,11 @@ class AddTradingItemPresenter(QObject):
             return (
                 f"Could not add {code}: the API key may not request trading items. "
                 "It needs the scope trading_items:request."
+            )
+        if isinstance(error, LookupFailed):
+            return (
+                f"{code} could not be checked: the TradingItemStore call failed. "
+                "Nothing was changed. Try again."
             )
         if isinstance(error, TradingItemStoreError):
             return f"Could not add {code}: the TradingItemStore call failed. Try again."

@@ -1,5 +1,6 @@
 from market_database.domain.subscribed_trading_item.exceptions import (
     EmptyTradingItemsFile,
+    LookupFailed,
     MalformedEodhdCode,
     MalformedTradingItemId,
     PersistenceError,
@@ -71,3 +72,12 @@ def test_request_not_permitted_keeps_its_cause_and_is_a_store_error() -> None:
     assert error.cause is cause
     assert isinstance(error, TradingItemStoreError)
     assert "403" in str(error)
+
+
+def test_lookup_failed_keeps_its_cause_and_is_a_store_error_but_not_a_refusal() -> None:
+    cause = ValueError("down")
+    error = LookupFailed(cause)
+    assert error.cause is cause
+    assert isinstance(error, TradingItemStoreError)
+    assert not isinstance(error, RequestNotPermitted)
+    assert "down" in str(error)

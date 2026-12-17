@@ -2,6 +2,7 @@
 
 from market_database.domain.subscribed_trading_item.exceptions import (
     EmptyTradingItemsFile,
+    LookupFailed,
     MalformedEodhdCode,
     PersistenceError,
     RequestNotPermitted,
@@ -16,6 +17,7 @@ from market_database.domain.sync_run.exceptions import SyncInProgress, SyncNotCo
 
 __all__ = [
     "EmptyTradingItemsFile",
+    "LookupFailed",
     "MalformedEodhdCode",
     "PersistenceError",
     "RequestNotPermitted",

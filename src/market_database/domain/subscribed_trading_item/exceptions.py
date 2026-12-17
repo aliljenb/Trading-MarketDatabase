@@ -78,6 +78,10 @@ class RequestNotPermitted(TradingItemStoreError):
     """The `TradingItemStore` refused a request because the API key may not request items."""
 
 
+class LookupFailed(TradingItemStoreError):
+    """A lookup of a code failed, so it is unknown whether the code is onboarded."""
+
+
 class PersistenceError(Exception):
     """The Market Database rejected a read or a write."""
 

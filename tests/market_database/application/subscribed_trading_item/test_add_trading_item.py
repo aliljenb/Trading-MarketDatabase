@@ -1,3 +1,4 @@
+from collections.abc import Sequence
 from datetime import UTC, datetime
 
 import pytest
@@ -10,6 +11,7 @@ from market_database.application.subscribed_trading_item.commands import (
 )
 from market_database.application.subscribed_trading_item.dto import AddResultDto
 from market_database.domain.subscribed_trading_item.exceptions import (
+    LookupFailed,
     MalformedEodhdCode,
     PersistenceError,
     RequestNotPermitted,
@@ -18,6 +20,8 @@ from market_database.domain.subscribed_trading_item.exceptions import (
     UnsupportedEodhdCode,
     UnsupportedReason,
 )
+from market_database.domain.subscribed_trading_item.trading_item_store_gateway import Resolution
+from market_database.domain.subscribed_trading_item.value_objects import EodhdCode
 from market_database.infrastructure.tis.trading_item_store_gateway import (
     TisTradingItemStoreGateway,
 )
@@ -113,7 +117,35 @@ def test_store_failure_names_the_code() -> None:
     with pytest.raises(TradingItemStoreError) as caught:
         use_case.execute("AAPL.US")
     assert "AAPL.US" in str(caught.value)
+    assert isinstance(caught.value, LookupFailed)
     assert isinstance(caught.value.__cause__, TradingItemStoreError)
+    assert repository.list_all() == []
+
+
+def test_a_code_the_store_gives_no_answer_for_is_a_failed_lookup_naming_the_code() -> None:
+    class Silent(TisTradingItemStoreGateway):
+        def resolve(self, codes: Sequence[EodhdCode]) -> Resolution:
+            return Resolution({}, frozenset())
+
+    store = make_store(["AAPL.US"])
+    repository = InMemorySubscribedTradingItemRepository()
+    use_case = AddTradingItem(
+        SubscribeCodes(repository, Silent(store, SUBSCRIPTION), now=lambda: NOW)
+    )
+    with pytest.raises(LookupFailed) as caught:
+        use_case.execute("AAPL.US")
+    assert "AAPL.US" in str(caught.value)
+    assert repository.list_all() == []
+    assert "request_trading_item" not in [name for name, _ in store.calls]
+
+
+def test_a_failed_subscribe_call_is_not_a_failed_lookup() -> None:
+    use_case, store, repository = build(["AAPL.US"])
+    store.fail_next(TransientError("down"), method="add_to_subscription")
+    with pytest.raises(TradingItemStoreError) as caught:
+        use_case.execute("AAPL.US")
+    assert not isinstance(caught.value, LookupFailed)
+    assert "AAPL.US" in str(caught.value)
     assert repository.list_all() == []
 
 

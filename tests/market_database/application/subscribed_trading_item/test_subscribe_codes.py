@@ -12,6 +12,7 @@ from market_database.application.subscribed_trading_item.commands import (
 )
 from market_database.domain.subscribed_trading_item.entities import SubscribedTradingItem
 from market_database.domain.subscribed_trading_item.exceptions import (
+    LookupFailed,
     PersistenceError,
     RequestNotPermitted,
     TradingItemStoreError,
@@ -155,7 +156,7 @@ def test_a_resolve_failure_fails_every_remaining_code_and_requests_nothing(
         "NVDA.US": O.FAILED,
         "VOLV-B.ST": O.ALREADY_PRESENT,
     }
-    assert isinstance(done.causes["NVDA.US"], TradingItemStoreError)
+    assert all(isinstance(done.causes[c], LookupFailed) for c in ("AAPL.US", "MSFT.US", "NVDA.US"))
     assert writes(store) == []
     assert "request_trading_item" not in [n for n, _ in store.calls]
     assert repository.calls_of("add") == []
@@ -173,6 +174,9 @@ def test_a_subscribe_failure_fails_the_resolved_codes_and_still_handles_the_rest
         "MSFT.US": O.FAILED,
     }
     assert repository.list_all() == []
+    for code in ("AAPL.US", "MSFT.US"):  # the lookup worked, so this is not a failed lookup
+        assert isinstance(done.causes[code], TradingItemStoreError)
+        assert not isinstance(done.causes[code], LookupFailed)
 
 
 def test_a_local_add_failure_fails_one_code_and_a_retry_repairs_it(
@@ -212,7 +216,7 @@ def test_failures_carry_the_cause(repository: InMemorySubscribedTradingItemRepos
     store = make_store(["AAPL.US"])
     store.fail_next(TransientError("down"), method="resolve_trading_items")
     done = run(build(store, repository), [AAPL])
-    assert isinstance(done.causes["AAPL.US"], TradingItemStoreError)
+    assert isinstance(done.causes["AAPL.US"], LookupFailed)
 
 
 def test_a_failing_presence_check_fails_every_code(
@@ -256,6 +260,7 @@ def test_one_failed_request_leaves_the_others_unaffected(
     done = run(build(store, repository), [NVDA, AMD])
     assert done.outcomes == {"NVDA.US": O.FAILED, "AMD.US": O.REQUESTED}
     assert [i.code.value for i in repository.list_all()] == ["AMD.US"]
+    assert not isinstance(done.causes["NVDA.US"], LookupFailed)
 
 
 def test_a_missing_scope_fails_the_rest_without_asking_the_store_again(
@@ -333,6 +338,6 @@ def test_a_code_the_store_gives_no_answer_for_fails_and_is_not_requested(
     use_case = SubscribeCodes(repository, SilentAboutMsft(store, SUBSCRIPTION), now=lambda: NOW)
     result = run(use_case, [AAPL, MSFT, NVDA])
     assert result.outcomes == {"AAPL.US": O.ADDED, "MSFT.US": O.FAILED, "NVDA.US": O.REQUESTED}
-    assert isinstance(result.causes["MSFT.US"], TradingItemStoreError)
+    assert isinstance(result.causes["MSFT.US"], LookupFailed)
     assert repository.get(MSFT) is None
     assert len(members(store)) == 2  # AAPL and NVDA only

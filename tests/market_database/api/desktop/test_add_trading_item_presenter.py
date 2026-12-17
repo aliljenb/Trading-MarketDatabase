@@ -4,6 +4,7 @@ from pytestqt.qtbot import QtBot
 from market_database.api.desktop.add_trading_item_presenter import AddTradingItemPresenter
 from market_database.api.desktop.add_trading_item_view import AddTradingItemView
 from market_database.application.errors import (
+    LookupFailed,
     MalformedEodhdCode,
     PersistenceError,
     RequestNotPermitted,
@@ -139,4 +140,27 @@ def test_the_view_is_busy_while_the_call_runs(qtbot: QtBot) -> None:
     view.click_add()
     assert view.is_busy()
     qtbot.waitUntil(lambda: not view.is_busy(), timeout=5000)
+    assert presenter is not None
+
+
+def test_a_failed_lookup_says_the_code_could_not_be_checked(qtbot: QtBot) -> None:
+    presenter, view, _ = build(qtbot, LookupFailed("down"))
+    view.set_input("aapl.us")
+    with qtbot.assertNotEmitted(presenter.items_changed, wait=200):
+        view.click_add()
+        qtbot.waitUntil(lambda: "could not be checked" in view.message(), timeout=5000)
+    assert view.message() == (
+        "AAPL.US could not be checked: the TradingItemStore call failed. "
+        "Nothing was changed. Try again."
+    )
+    assert not view.is_busy()
+
+
+def test_another_store_failure_keeps_the_could_not_add_text(qtbot: QtBot) -> None:
+    presenter, view, _ = build(qtbot, TradingItemStoreError("down"))
+    view.set_input("aapl.us")
+    view.click_add()
+    qtbot.waitUntil(lambda: not view.is_busy(), timeout=5000)
+    assert view.message() == "Could not add AAPL.US: the TradingItemStore call failed. Try again."
+    assert "could not be checked" not in view.message()
     assert presenter is not None

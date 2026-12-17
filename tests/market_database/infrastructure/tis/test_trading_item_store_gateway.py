@@ -4,6 +4,7 @@ import pytest
 from tis_client.application.ports.store_api_errors import AuthError, NotFound, TransientError
 
 from market_database.domain.subscribed_trading_item.exceptions import (
+    LookupFailed,
     RequestNotPermitted,
     TradingItemStoreError,
     UnknownEodhdCode,
@@ -112,6 +113,8 @@ def test_store_failures_become_trading_item_store_errors(method: str) -> None:
     with pytest.raises(TradingItemStoreError) as caught:
         _call(gateway, method)
     assert caught.value.cause is error
+    # Only a failed lookup says that the code could not be checked.
+    assert isinstance(caught.value, LookupFailed) == (method == "resolve")
 
 
 def test_an_unknown_subscription_is_a_store_error() -> None:
@@ -128,7 +131,7 @@ def test_a_malformed_id_from_the_store_is_a_store_error() -> None:
             return SimpleNamespace(resolved={"AAPL.US": "bogus"}, unknown=[])
 
     gateway = TisTradingItemStoreGateway(BadStore(), SUBSCRIPTION)  # type: ignore[arg-type]
-    with pytest.raises(TradingItemStoreError):
+    with pytest.raises(LookupFailed):
         gateway.resolve([AAPL])
 
 
@@ -198,5 +201,6 @@ def test_a_malformed_id_from_a_request_is_a_store_error() -> None:
             return SimpleNamespace(trading_item=SimpleNamespace(trading_item_id="bogus"))
 
     gateway = TisTradingItemStoreGateway(BadStore(), SUBSCRIPTION)  # type: ignore[arg-type]
-    with pytest.raises(TradingItemStoreError):
+    with pytest.raises(TradingItemStoreError) as caught:
         gateway.request(AAPL)
+    assert not isinstance(caught.value, LookupFailed)
