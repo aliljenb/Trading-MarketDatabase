@@ -31,7 +31,10 @@ class MainWindow(QMainWindow):
     ) -> None:
         super().__init__()
         self.setWindowTitle("Market Database - subscriptions")
+        # Keep every presenter: nothing else refers to them, and a signal connection does not
+        # keep its receiver alive, so a dropped presenter would leave its panel dead.
         self._list_presenter = list_presenter
+        self._add_presenter = add_presenter
         self._import_presenter = import_presenter
         self._sync_presenter = sync_presenter
 

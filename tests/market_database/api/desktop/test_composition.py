@@ -7,6 +7,7 @@ from tis_client.sinks.memory import MemorySink
 from tis_client.testing import FakeStore
 
 from market_database.api.desktop import composition
+from market_database.api.desktop.add_trading_item_view import AddTradingItemView
 from market_database.api.desktop.composition import build_main_window
 from market_database.api.desktop.main_window import MainWindow
 from market_database.application.sync_run.commands import RunSyncRun
@@ -134,3 +135,13 @@ def test_sync_now_is_enabled_because_the_trigger_is_available(
     button = next(b for b in window.findChildren(QPushButton) if b.text() == "Sync now")
     assert button.isEnabled()
     assert button.toolTip() != "Sync not configured"
+
+
+def test_the_add_button_works_when_only_the_window_is_kept(qtbot: QtBot) -> None:
+    window = build(Recorder())
+    qtbot.addWidget(window)
+    view = window.findChild(AddTradingItemView)
+    assert view is not None
+    view.set_input("aapl")  # malformed, so it is answered without a database
+    view.click_add()
+    qtbot.waitUntil(lambda: "not a valid code" in view.message(), timeout=5000)
