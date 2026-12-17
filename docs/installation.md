@@ -94,7 +94,11 @@ import os
 from tis_client.client import NotFound, StoreClient
 
 name = os.environ["TIS_SUBSCRIPTION"]
-with StoreClient(os.environ["TIS_BASE_URL"], os.environ["TIS_API_KEY"]) as client:
+with StoreClient(
+    os.environ["TIS_BASE_URL"],
+    os.environ["TIS_API_KEY"],
+    client_name="<your-client-name-in-trading-item-store>",
+) as client:
     try:
         client.get_subscription(name)
         print(f"{name} already exists, nothing changed")
