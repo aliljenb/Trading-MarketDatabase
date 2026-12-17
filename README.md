@@ -150,6 +150,11 @@ Save as `~/Library/LaunchAgents/com.example.market-database-sync.plist`, then ru
 </plist>
 ```
 
+## Read prices from your own app
+
+[docs/reading-prices.md](docs/reading-prices.md) has a short Python script that reads daily prices
+from the Market Database, and shows how to run it.
+
 ## Development
 
 ```bash
