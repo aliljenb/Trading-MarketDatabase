@@ -88,3 +88,27 @@ def test_a_disabled_button_emits_nothing(qtbot: QtBot) -> None:
     view.set_sync_available(False)
     with qtbot.assertNotEmitted(view.sync_now_requested):
         view.click_sync_now()
+
+
+def test_the_busy_bar_and_elapsed_time_are_hidden_at_first(qtbot: QtBot) -> None:
+    view = SyncStatusView()
+    qtbot.addWidget(view)
+    assert not view.is_busy_bar_visible()
+    assert view.elapsed_text() == ""
+
+
+def test_show_elapsed_shows_the_bar_and_the_text(qtbot: QtBot) -> None:
+    view = SyncStatusView()
+    qtbot.addWidget(view)
+    view.show_elapsed("Elapsed 1:23")
+    assert view.is_busy_bar_visible()
+    assert view.elapsed_text() == "Elapsed 1:23"
+
+
+def test_show_elapsed_none_hides_both_again(qtbot: QtBot) -> None:
+    view = SyncStatusView()
+    qtbot.addWidget(view)
+    view.show_elapsed("Elapsed 0:05")
+    view.show_elapsed(None)
+    assert not view.is_busy_bar_visible()
+    assert view.elapsed_text() == ""

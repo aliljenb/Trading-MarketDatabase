@@ -18,7 +18,7 @@ class SubscribedTradingItemDto:
 @dataclass(frozen=True)
 class AddResultDto:
     code: str
-    already_present: bool
+    outcome: Literal["added", "requested", "already_present"]
 
 
 @dataclass(frozen=True)
@@ -49,3 +49,4 @@ class ImportProgressDto:
     total: int
     state: Literal["running", "finished", "cancelled"]
     summary: ImportSummaryDto
+    request_not_permitted: bool = False

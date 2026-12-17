@@ -573,9 +573,9 @@ Paths as above (`src/` = `src/market_database/`, `tests/` =
 
 ### Domain (`src/domain/subscribed_trading_item/`)
 
-- [ ] **D16** `trading_items_file.py` — change `MAX_CODES` from `2_000` to
+- [x] **D16** `trading_items_file.py` — change `MAX_CODES` from `2_000` to
       `500` (design § Value Objects; Story 2).
-- [ ] **D16t** `tests/domain/subscribed_trading_item/test_trading_items_file.py`
+- [x] **D16t** `tests/domain/subscribed_trading_item/test_trading_items_file.py`
       — replace the 2,000 and 2,001 cases with exactly 500 accepted and
       501 rejected (`TooManyCodes(501, 500)`), and with 500 distinct plus
       duplicates accepted. Also change the example numbers in
@@ -583,22 +583,22 @@ Paths as above (`src/` = `src/market_database/`, `tests/` =
       `tests/api/desktop/test_import_presenter.py` from `2001`/`2000` to
       `501`/`500` (the expected text "501 distinct codes; the limit is
       500").
-- [ ] **D17** `import_outcome.py` — add `REQUESTED` and
+- [x] **D17** `import_outcome.py` — add `REQUESTED` and
       `REJECTED_UNSUPPORTED` to `ImportOutcome` (design § Value Objects;
       Story 2). Overrides D6.
-- [ ] **D17t** `tests/domain/subscribed_trading_item/test_import_outcome.py`
+- [x] **D17t** `tests/domain/subscribed_trading_item/test_import_outcome.py`
       — exactly the seven members.
-- [ ] **D18** `exceptions.py` — add the enum `UnsupportedReason`
+- [x] **D18** `exceptions.py` — add the enum `UnsupportedReason`
       (`EXCHANGE`, `ASSET_TYPE`), `UnsupportedEodhdCode(code, reason)`
       and `RequestNotPermitted(cause)` as a subclass of
       `TradingItemStoreError`. Reword the `UnknownEodhdCode` docstring:
       the store refuses a request because the code isn't in its Symbols
       (design § Domain Exceptions; Stories 2, 3).
-- [ ] **D18t** `tests/domain/subscribed_trading_item/test_exceptions.py` —
+- [x] **D18t** `tests/domain/subscribed_trading_item/test_exceptions.py` —
       `UnsupportedEodhdCode` keeps `code` and `reason` and its message
       names both; `RequestNotPermitted` keeps `cause` and
       `isinstance(error, TradingItemStoreError)` is true.
-- [ ] **D19** `trading_item_store_gateway.py` — add
+- [x] **D19** `trading_item_store_gateway.py` — add
       `request(code: EodhdCode) -> TradingItemId` to
       `TradingItemStoreGateway`, with a docstring: onboards the code and
       adds it to the Subscription, both or neither; a code onboarded in the
@@ -607,12 +607,12 @@ Paths as above (`src/` = `src/market_database/`, `tests/` =
       `TradingItemStoreError` otherwise. Add to the `resolve` docstring
       that `unknown` means "not onboarded" (design § Repository
       Interfaces; Stories 2, 3).
-- [ ] **D19t** Covered by I11t, which runs the real adapter, and by `mypy`
+- [x] **D19t** Covered by I11t, which runs the real adapter, and by `mypy`
       on every caller.
 
 ### Test fixtures
 
-- [ ] **F2** `tests/store_fixtures.py` — add `listing(code: str) ->
+- [x] **F2** `tests/store_fixtures.py` — add `listing(code: str) ->
       Listing` (a stock listing for `code`, `trading_item_id=None`),
       `refusal(code: str, status: int) -> StoreError` (a 422 or 403
       `StoreError` carrying a `Problem` with the given problem code, built
@@ -620,7 +620,7 @@ Paths as above (`src/` = `src/market_database/`, `tests/` =
       argument of `make_store` that seeds them with
       `FakeStore.add_listings`. Per design § Testing Strategy
       (Application) and clarification 4.
-- [ ] **F2t** `tests/test_store_fixtures.py` (new) — a seeded listing is
+- [x] **F2t** `tests/test_store_fixtures.py` (new) — a seeded listing is
       onboarded by `FakeStore.request_trading_item` and an unseeded code is
       refused with `unknown_provider_symbol`; `refusal(...)` raised through
       `fail_next` carries its `problem.code`; existing `make_store` calls
@@ -628,7 +628,7 @@ Paths as above (`src/` = `src/market_database/`, `tests/` =
 
 ### Infrastructure (`src/infrastructure/tis/`)
 
-- [ ] **I10** `request_refusals.py` (new) — implement
+- [x] **I10** `request_refusals.py` (new) — implement
       `refusal_of(code: EodhdCode, error: StoreApiError) -> Exception |
       None`, keyed on `error.problem.code`:
       `unknown_provider_symbol` → `UnknownEodhdCode`;
@@ -640,10 +640,10 @@ Paths as above (`src/` = `src/market_database/`, `tests/` =
       the value (it has no entry for the unsupported and scope codes, so
       keep those as module constants). Per design § Repository
       Implementations (Stories 2, 3).
-- [ ] **I10t** `tests/infrastructure/tis/test_request_refusals.py` (new) —
+- [x] **I10t** `tests/infrastructure/tis/test_request_refusals.py` (new) —
       one case per mapped code, and the non-refusals listed above map to
       `None` (design § Testing Strategy, Refusal mapping).
-- [ ] **I11** `trading_item_store_gateway.py` — add
+- [x] **I11** `trading_item_store_gateway.py` — add
       `TisTradingItemStoreGateway.request(code)`: call
       `self._api.request_trading_item(code.value,
       subscribe=[self._subscription])` and return
@@ -652,7 +652,7 @@ Paths as above (`src/` = `src/market_database/`, `tests/` =
       otherwise `TradingItemStoreError`; a `ValidationError` or
       `MalformedTradingItemId` also becomes `TradingItemStoreError`. Per
       design § Repository Implementations (Stories 2, 3, 4).
-- [ ] **I11t** `tests/infrastructure/tis/test_trading_item_store_gateway.py`
+- [x] **I11t** `tests/infrastructure/tis/test_trading_item_store_gateway.py`
       — over `FakeStore` with `make_store(..., listings=[...])`: a seeded
       listing is onboarded and is a member afterwards, with
       `request_trading_item` called once and no `add_to_subscription`
@@ -665,18 +665,18 @@ Paths as above (`src/` = `src/market_database/`, `tests/` =
 
 ### Application (`src/application/`)
 
-- [ ] **A12** `subscribed_trading_item/dto.py` — change `AddResultDto` to
+- [x] **A12** `subscribed_trading_item/dto.py` — change `AddResultDto` to
       `(code: str, outcome: Literal["added", "requested",
       "already_present"])`, and add `request_not_permitted: bool = False`
       as the last field of `ImportProgressDto` (clarification 3). Per
       design § DTOs. Overrides A1.
-- [ ] **A12t** `tests/application/subscribed_trading_item/test_dto.py` —
+- [x] **A12t** `tests/application/subscribed_trading_item/test_dto.py` —
       frozen and primitive; `ImportSummaryDto.counts` has all seven
       outcome names; `request_not_permitted` defaults to `False`. Also
       change the `AddResultDto(...)` construction in
       `tests/api/desktop/test_main_window.py` (line 36) to
       `AddResultDto(raw, "added")`.
-- [ ] **A13** `subscribed_trading_item/commands.py` — replace
+- [x] **A13** `subscribed_trading_item/commands.py` — replace
       `SubscribeResult.failures` with `causes: Mapping[str, Exception]`
       (the cause of every `REJECTED_*` and `FAILED` code), delete
       `execute_detailed`, and make `SubscribeCodes.execute(codes)` a
@@ -689,7 +689,7 @@ Paths as above (`src/` = `src/market_database/`, `tests/` =
       `tests/application/subscribed_trading_item/test_delete_trading_item.py`
       (line 67) to consume the generator with `list(...)`: a generator
       that nobody iterates does nothing.
-- [ ] **A13t** `tests/application/subscribed_trading_item/test_subscribe_codes.py`
+- [x] **A13t** `tests/application/subscribed_trading_item/test_subscribe_codes.py`
       — the existing outcome, failure and retry cases rewritten for the
       generator (`list(use_case.execute(...))`, merging the summaries): a
       persistence failure on the presence read fails the whole chunk; a
@@ -697,7 +697,7 @@ Paths as above (`src/` = `src/market_database/`, `tests/` =
       nothing; a subscribe failure fails the resolved codes; a local `add`
       failure followed by a retry that repairs it; resubmitting the same
       codes gives all `ALREADY_PRESENT` with zero `FakeStore` writes.
-- [ ] **A14** `subscribed_trading_item/commands.py` — add step 5 of
+- [x] **A14** `subscribed_trading_item/commands.py` — add step 5 of
       design § Subscribing a chunk: for each unresolved code, one at a
       time, `gateway.request(code)`, then `repository.add(...)` →
       `REQUESTED`, then yield a result for that code.
@@ -707,7 +707,7 @@ Paths as above (`src/` = `src/market_database/`, `tests/` =
       `RequestNotPermitted` → this code and every remaining code `FAILED`
       in one last result. Each cause goes into `SubscribeResult.causes`
       (Stories 2, 3, 4).
-- [ ] **A14t** same test file — with `make_store(..., listings=[...])`:
+- [x] **A14t** same test file — with `make_store(..., listings=[...])`:
       an onboardable code is `REQUESTED` and stored, and is a member
       after one `request_trading_item` call; each refusal gives its
       outcome and cause; one failed request leaves the others unaffected;
@@ -716,7 +716,7 @@ Paths as above (`src/` = `src/market_database/`, `tests/` =
       local `add` fails is `ADDED` on retry; one result is yielded per
       requested code, in order, and stopping the iteration early leaves
       the rest neither requested nor stored.
-- [ ] **A15** `subscribed_trading_item/commands.py` — change
+- [x] **A15** `subscribed_trading_item/commands.py` — change
       `AddTradingItem.execute(raw)` to read the single `SubscribeResult`,
       return `AddResultDto(code, "added" | "requested" |
       "already_present")`, and for `REJECTED_UNKNOWN`,
@@ -725,12 +725,12 @@ Paths as above (`src/` = `src/market_database/`, `tests/` =
       `UnsupportedEodhdCode`, `RequestNotPermitted`,
       `TradingItemStoreError` or `PersistenceError`; a failure keeps the
       code in its message as today). Overrides A4 (Story 3).
-- [ ] **A15t** `tests/application/subscribed_trading_item/test_add_trading_item.py`
+- [x] **A15t** `tests/application/subscribed_trading_item/test_add_trading_item.py`
       — added, requested, already present, malformed (no gateway call),
       unknown, each unsupported reason, `RequestNotPermitted`, store
       failure, local failure; the `AddResultDto(...)` assertions rewritten
       for `outcome`.
-- [ ] **A16** `subscribed_trading_item/import_job.py` — change
+- [x] **A16** `subscribed_trading_item/import_job.py` — change
       `ChunkSubscriber.execute` to return `Iterator[SubscribeResult]`.
       `ImportJob._process` merges each result as it arrives, adds
       `len(result.summary.outcomes)` to `processed`, and checks the cancel
@@ -740,7 +740,7 @@ Paths as above (`src/` = `src/market_database/`, `tests/` =
       whose causes contain a `RequestNotPermitted` the job sets
       `request_not_permitted`, which `progress()` returns in
       `ImportProgressDto`. Per design § Commands (Story 2). Overrides A5.
-- [ ] **A16t** `tests/application/subscribed_trading_item/test_import_job.py`
+- [x] **A16t** `tests/application/subscribed_trading_item/test_import_job.py`
       — the `Spy` wrapper iterates the generator; 120 codes still run as
       chunks of 50, 50 and 20; progress moves after every requested code;
       cancel between two requests keeps the finished codes and leaves the
@@ -748,22 +748,22 @@ Paths as above (`src/` = `src/market_database/`, `tests/` =
       through a chunk fails only the codes without an outcome;
       `request_not_permitted` is set and the remaining codes are
       `FAILED`; `ALREADY_PRESENT` is still counted but not listed.
-- [ ] **A17** `errors.py` — re-export `UnsupportedEodhdCode`,
+- [x] **A17** `errors.py` — re-export `UnsupportedEodhdCode`,
       `UnsupportedReason` and `RequestNotPermitted` (design § Messages).
-- [ ] **A17t** `tests/application/test_errors.py` — the set of exported
+- [x] **A17t** `tests/application/test_errors.py` — the set of exported
       names includes the three new ones, each the same class as the
       domain one.
 
 ### API layer, desktop (`src/api/desktop/`)
 
-- [ ] **U13** `add_trading_item_view.py` — add a `QProgressBar` with range
+- [x] **U13** `add_trading_item_view.py` — add a `QProgressBar` with range
       `(0, 0)`, shown by `set_busy(True)` and hidden by `set_busy(False)`;
       add `is_busy_bar_visible() -> bool` for tests (design § Components;
       Story 3). Overrides U4.
-- [ ] **U13t** `tests/api/desktop/test_add_trading_item_view.py` — the bar
+- [x] **U13t** `tests/api/desktop/test_add_trading_item_view.py` — the bar
       is hidden at first, visible while busy, hidden again afterwards, and
       its range is `(0, 0)`.
-- [ ] **U14** `add_trading_item_presenter.py` — map each result and
+- [x] **U14** `add_trading_item_presenter.py` — map each result and
       exception to the texts in design § Messages: "Requested {code}. Its
       price data arrives with a later sync." for `"requested"`, and
       messages for `UnknownEodhdCode`, each `UnsupportedEodhdCode` reason
@@ -771,12 +771,12 @@ Paths as above (`src/` = `src/market_database/`, `tests/` =
       `TradingItemStoreError`. Read `result.outcome` instead of
       `already_present`, and emit `items_changed` for `"added"` and
       `"requested"` only. Overrides U5 (Stories 3, 4).
-- [ ] **U14t** `tests/api/desktop/test_add_trading_item_presenter.py` —
+- [x] **U14t** `tests/api/desktop/test_add_trading_item_presenter.py` —
       one case per row of § Messages and per outcome; `items_changed`
       only for added and requested; the busy bar is visible while the call
       runs; the existing `AddResultDto(..., already_present=...)` calls
       rewritten.
-- [ ] **U15** `import_view.py` — add a `QProgressBar` (range
+- [x] **U15** `import_view.py` — add a `QProgressBar` (range
       `0`–`total`, value `processed`) shown only while
       `progress.state == "running"`; add `Requested` (after `Added`) and
       `Rejected - unsupported` (after `Rejected - unknown`) to
@@ -788,27 +788,27 @@ Paths as above (`src/` = `src/market_database/`, `tests/` =
       when both apply). Add `progress_bar_value() -> tuple[int, int]`,
       `is_progress_bar_visible() -> bool` and `note() -> str` for tests
       (design § Components, § Messages; Story 2). Overrides U6.
-- [ ] **U15t** `tests/api/desktop/test_import_view.py` — bar value and
+- [x] **U15t** `tests/api/desktop/test_import_view.py` — bar value and
       maximum follow `processed` and `total`, visible while running and
       hidden when finished or cancelled while the text stays; seven rows
       in the summary; each note case; `ALREADY_PRESENT` still a count
       only.
-- [ ] **U16** `sync_status_view.py` — add a `QProgressBar` with range
+- [x] **U16** `sync_status_view.py` — add a `QProgressBar` with range
       `(0, 0)` and an elapsed-time `QLabel`, and `show_elapsed(text: str |
       None)`, which shows both with the text, or hides both for `None`;
       add `is_busy_bar_visible()` and `elapsed_text()` for tests (design §
       Components; Story 6). Overrides U8.
-- [ ] **U16t** `tests/api/desktop/test_sync_status_view.py` — hidden at
+- [x] **U16t** `tests/api/desktop/test_sync_status_view.py` — hidden at
       first, shown with the text, hidden again for `None`.
-- [ ] **U17** `api/desktop/elapsed_time.py` (new) — implement
+- [x] **U17** `api/desktop/elapsed_time.py` (new) — implement
       `format_elapsed(started_at: datetime, now: datetime) -> str`:
       `Elapsed M:SS` below one hour and `Elapsed H:MM:SS` from one hour,
       and `Elapsed 0:00` when `now` is before `started_at`
       (clarification 1; design § Components, "never shows a negative
       time").
-- [ ] **U17t** `tests/api/desktop/test_elapsed_time.py` (new) — 0 s, 5 s,
+- [x] **U17t** `tests/api/desktop/test_elapsed_time.py` (new) — 0 s, 5 s,
       59 s, 60 s, 3,599 s, 3,600 s, 25 h, and `now` before `started_at`.
-- [ ] **U18** `sync_status_presenter.py` — refresh every 5 s for as long as
+- [x] **U18** `sync_status_presenter.py` — refresh every 5 s for as long as
       the app is open (start the refresh timer in `start()`, and stop it
       only in `shutdown()`); add a second `QTimer`, 1 s, that is active
       only while the run is `running` and calls
@@ -817,7 +817,7 @@ Paths as above (`src/` = `src/market_database/`, `tests/` =
       run is not `running`; take `clock` (clarification 2); `shutdown()`
       stops both timers. Per design § Components and § Frontend Design
       (Stories 6, 7). Overrides U9.
-- [ ] **U18t** `tests/api/desktop/test_sync_status_presenter.py` — rewrite
+- [x] **U18t** `tests/api/desktop/test_sync_status_presenter.py` — rewrite
       the three timer tests: the refresh timer runs while idle (a cron run
       that starts while the app is idle appears and emits
       `sync_running_changed(True)` at the next refresh); the elapsed text
@@ -828,7 +828,7 @@ Paths as above (`src/` = `src/market_database/`, `tests/` =
 
 ### End to end and documentation
 
-- [ ] **E3** `tests/test_subscription_flow.py` — extend the integration
+- [x] **E3** `tests/test_subscription_flow.py` — extend the integration
       flow (real MySQL repository and sink, gateway over `FakeStore`
       seeded with `listings`): add an onboardable code through
       `AddTradingItem` (outcome `requested`, it is listed and a member in
@@ -837,7 +837,7 @@ Paths as above (`src/` = `src/market_database/`, `tests/` =
       unknown code (`Added`, `Requested`, `Rejected - unknown`), and
       change the two existing `.already_present` assertions to
       `.outcome == ...` (Stories 2, 3, 4).
-- [ ] **E4** `docs/installation.md` — in § 1 list the scope
+- [x] **E4** `docs/installation.md` — in § 1 list the scope
       `trading_items:request` with `read` and `subscriptions:write`; in §
       6 replace "at most 2,000 codes" with 500 and replace the paragraph
       "The `TradingItemStore` must already hold a code…" with a short

@@ -16,10 +16,13 @@ def test_every_error_the_ui_handles_is_exported() -> None:
         "EmptyTradingItemsFile",
         "MalformedEodhdCode",
         "PersistenceError",
+        "RequestNotPermitted",
         "SyncInProgress",
         "SyncNotConfigured",
         "TooManyCodes",
         "TradingItemStoreError",
         "UnknownEodhdCode",
         "UnreadableTradingItemsFile",
+        "UnsupportedEodhdCode",
+        "UnsupportedReason",
     }

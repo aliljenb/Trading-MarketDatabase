@@ -9,8 +9,11 @@ from market_database.api.desktop.background_task import run_in_background
 from market_database.application.errors import (
     MalformedEodhdCode,
     PersistenceError,
+    RequestNotPermitted,
     TradingItemStoreError,
     UnknownEodhdCode,
+    UnsupportedEodhdCode,
+    UnsupportedReason,
 )
 from market_database.application.subscribed_trading_item.dto import AddResultDto
 
@@ -41,10 +44,15 @@ class AddTradingItemPresenter(QObject):
 
     def _added(self, result: AddResultDto) -> None:
         self._view.set_busy(False)
-        if result.already_present:
+        if result.outcome == "already_present":
             self._view.show_message(f"{result.code} is already in the list.")
             return
-        self._view.show_message(f"Added {result.code}.")
+        if result.outcome == "requested":
+            self._view.show_message(
+                f"Requested {result.code}. Its price data arrives with a later sync."
+            )
+        else:
+            self._view.show_message(f"Added {result.code}.")
         self._view.clear_input()
         self.items_changed.emit()
 
@@ -57,7 +65,15 @@ class AddTradingItemPresenter(QObject):
         if isinstance(error, MalformedEodhdCode):
             return f"{code!r} is not a valid code. Use the form SYMBOL.EXCHANGE, e.g. AAPL.US."
         if isinstance(error, UnknownEodhdCode):
-            return f"{code} is not known to the TradingItemStore."
+            return f"{code} is not in the TradingItemStore's Symbols."
+        if isinstance(error, UnsupportedEodhdCode):
+            what = "exchange" if error.reason is UnsupportedReason.EXCHANGE else "asset type"
+            return f"{code} can't be added: the TradingItemStore doesn't support its {what}."
+        if isinstance(error, RequestNotPermitted):
+            return (
+                f"Could not add {code}: the API key may not request trading items. "
+                "It needs the scope trading_items:request."
+            )
         if isinstance(error, TradingItemStoreError):
             return f"Could not add {code}: the TradingItemStore call failed. Try again."
         if isinstance(error, PersistenceError):

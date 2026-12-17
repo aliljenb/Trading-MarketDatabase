@@ -33,7 +33,7 @@ class _Deleter:
 
 class _Adder:
     def execute(self, raw: str) -> AddResultDto:
-        return AddResultDto(raw, False)
+        return AddResultDto(raw, "added")
 
 
 class _Importer:

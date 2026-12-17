@@ -58,3 +58,23 @@ and converts any other offset to UTC, instead of rejecting it.
 rewrote an approved spec (`specs/local-market-data/design.md`). `[tool.ruff]` now has
 `extend-exclude = ["specs", "docs"]`, so the project's `ruff check . && ruff format .`
 leaves the specs alone. The accidental edit was reverted.
+
+## Amendment 2026-12-17 (requesting codes): small deviations
+
+These follow `design.md` § Subscribing a chunk. None changes behaviour.
+
+- **A13/A16: `Generator`, not `Iterator`.** `SubscribeCodes.execute` is annotated
+  `Generator[SubscribeResult, None, None]`, so `ImportJob` can `close()` it when a cancel
+  stops a chunk between two requests. This replaces `execute_detailed` (A3/A4 above).
+- **A16: `StepResult` protocol.** `SubscribeResult` lives in `commands.py`, which imports
+  `ImportJob`, so `import_job.py` describes the result with a small read-only protocol
+  (`summary`, `causes`), as it does for `ChunkSubscriber` (A5 above).
+- **A13: codes with no answer.** A code that is neither resolved nor unknown still fails with
+  "the store gave no answer for the code". Only codes the store reports as unknown are
+  requested.
+- **D17: `test_dto.py`.** The new outcomes broke the five-key expectation in
+  `test_dto.py`, which A12t covers. It was updated in D17 so the suite stayed green.
+- **E3 not run.** The extended flow test needs `MARKET_DB_TEST_MYSQL_URL`, which was not set,
+  so it is collected and type-checked but skipped. Run it with `pytest -m integration`
+  against a test database before release.
+

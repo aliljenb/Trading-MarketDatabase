@@ -3,7 +3,14 @@
 from datetime import datetime
 
 from PySide6.QtCore import Signal
-from PySide6.QtWidgets import QFormLayout, QLabel, QPushButton, QVBoxLayout, QWidget
+from PySide6.QtWidgets import (
+    QFormLayout,
+    QLabel,
+    QProgressBar,
+    QPushButton,
+    QVBoxLayout,
+    QWidget,
+)
 
 from market_database.application.sync_run.dto import SyncStatusDto
 
@@ -32,6 +39,11 @@ class SyncStatusView(QWidget):
         self._error.setWordWrap(True)
         self._message = QLabel()
         self._message.setWordWrap(True)
+        self._busy_bar = QProgressBar()
+        self._busy_bar.setRange(0, 0)  # no percentage: the engine does not report one
+        self._busy_bar.hide()
+        self._elapsed = QLabel()
+        self._elapsed.hide()
         self._button = QPushButton("Sync now")
 
         form = QFormLayout()
@@ -43,6 +55,8 @@ class SyncStatusView(QWidget):
         layout = QVBoxLayout(self)
         layout.addWidget(QLabel("<b>Sync status</b>"))
         layout.addLayout(form)
+        layout.addWidget(self._busy_bar)
+        layout.addWidget(self._elapsed)
         layout.addWidget(self._button)
         layout.addWidget(self._message)
         self._button.clicked.connect(self.sync_now_requested)
@@ -63,6 +77,12 @@ class SyncStatusView(QWidget):
             self._error.setText(status.error or "")
         self._refresh_button()
 
+    def show_elapsed(self, text: str | None) -> None:
+        """Show the busy bar and `text`, or hide both for `None`."""
+        self._elapsed.setText(text or "")
+        self._busy_bar.setVisible(text is not None)
+        self._elapsed.setVisible(text is not None)
+
     def set_sync_available(self, available: bool) -> None:
         self._available = available
         self._refresh_button()
@@ -72,6 +92,12 @@ class SyncStatusView(QWidget):
 
     def message(self) -> str:
         return self._message.text()
+
+    def is_busy_bar_visible(self) -> bool:
+        return not self._busy_bar.isHidden()
+
+    def elapsed_text(self) -> str:
+        return self._elapsed.text() if not self._elapsed.isHidden() else ""
 
     def state_text(self) -> str:
         return self._state.text()
