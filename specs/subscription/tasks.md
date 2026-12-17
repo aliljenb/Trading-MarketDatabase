@@ -4,7 +4,7 @@
 
 - [x] Draft
 - [x] In Review
-- [x] Approved (amended 2026-12-17 for the amended requirements and design; the tasks above the Amendment heading are done and unchanged; re-approved 2026-12-17)
+- [x] Approved (amended 2026-12-17 for the amended requirements and design, and with the Failed lookup message tasks; the tasks above the Amendment heading are done and unchanged; re-approved 2026-12-17)
 
 ## How to use this file
 
@@ -874,6 +874,80 @@ these two pairs.
       stored, and leaves the other codes unaffected. Test only: A13 already
       implements it (`implementation-notes.md`, "codes with no answer").
 
+### Failed lookup message (2026-12-17)
+
+From the design amendment "failed lookup message" (design § Domain
+Exceptions, § Subscribing a chunk, § Messages; Story 3: a failed lookup
+says the code "could not be checked"). Paths as above. Each task pair ends
+with the three checks.
+
+- [ ] **D20** `src/domain/subscribed_trading_item/exceptions.py` — add
+      `LookupFailed(TradingItemStoreError)`, with the docstring "A lookup
+      of a code failed, so it is unknown whether the code is onboarded."
+      It takes `cause` like its base class. Also change the docstring of
+      `TradingItemStoreGateway.resolve`
+      (`trading_item_store_gateway.py`): every failure is raised as
+      `LookupFailed`. Per design § Domain Exceptions and § Repository
+      Interfaces.
+- [ ] **D20t** `tests/domain/subscribed_trading_item/test_exceptions.py` —
+      `LookupFailed` keeps `cause`, is an instance of
+      `TradingItemStoreError`, and is not a `RequestNotPermitted`.
+- [ ] **I12** `src/infrastructure/tis/trading_item_store_gateway.py` —
+      `TisTradingItemStoreGateway.resolve` raises `LookupFailed(error)`
+      instead of `TradingItemStoreError(error)` for every failure
+      (`_Failure` and `MalformedTradingItemId`). `request`, `subscribe`
+      and `unsubscribe` still raise `TradingItemStoreError`. Per design §
+      Repository Implementations (Story 3). Needs D20.
+- [ ] **I12t** `tests/infrastructure/tis/test_trading_item_store_gateway.py`
+      — the parametrised `test_store_failures_become_trading_item_store_errors`
+      expects `LookupFailed` for `resolve` and a plain
+      `TradingItemStoreError` (not a `LookupFailed`) for `subscribe` and
+      `unsubscribe`; `test_a_malformed_id_from_the_store_is_a_store_error`
+      expects `LookupFailed`; the other `request` tests assert that
+      `LookupFailed` is not raised.
+- [ ] **A19** `src/application/subscribed_trading_item/commands.py` — in
+      `SubscribeCodes.execute`, the code the store gave no answer for gets
+      `LookupFailed("the store gave no answer for the code")` as its cause
+      instead of `TradingItemStoreError`. The `resolve` failure path needs
+      no change: the gateway now raises `LookupFailed`, which the existing
+      `except TradingItemStoreError` catches. Per design § Subscribing a
+      chunk, step 2. Needs D20.
+- [ ] **A19t** `tests/application/subscribed_trading_item/test_subscribe_codes.py`
+      — a failed `resolve` (via `fail_next`) gives every missing code the
+      cause `LookupFailed` and requests nothing; the "no answer" test
+      (A18t) expects `LookupFailed`; a failed subscribe call and a failed
+      request give a `TradingItemStoreError` that is not a
+      `LookupFailed`.
+- [ ] **A20** `src/application/errors.py` — re-export `LookupFailed`
+      (design § Messages). Needs D20.
+- [ ] **A20t** `tests/application/test_errors.py` — the set of exported
+      names includes `LookupFailed`, the same class as the domain one.
+- [ ] **A21t** `tests/application/subscribed_trading_item/test_add_trading_item.py`
+      — `AddTradingItem.execute` raises `LookupFailed`, naming the code in
+      its message, when the lookup fails and when the store gives no
+      answer for the code, and a plain `TradingItemStoreError` when the
+      subscribe call fails. Test only: `AddTradingItem._named` already
+      rebuilds a `TradingItemStoreError` subclass with the code in its
+      message, so it needs no change. Needs A19.
+- [ ] **U20** `src/api/desktop/add_trading_item_presenter.py` — in
+      `_describe`, add a branch for `LookupFailed` before
+      `TradingItemStoreError`: "{code} could not be checked: the
+      TradingItemStore call failed. Nothing was changed. Try again." The
+      `TradingItemStoreError` text stays "Could not add {code}: the
+      TradingItemStore call failed. Try again." Per design § Messages
+      (Story 3). Needs A20.
+- [ ] **U20t** `tests/api/desktop/test_add_trading_item_presenter.py` —
+      the new message in full, with the code named, and the list is not
+      told (`items_changed` not emitted); a plain `TradingItemStoreError`
+      still shows "Could not add …" and not "could not be checked".
+- [ ] **E5** `tests/test_subscription_flow.py` — extend the integration
+      flow: with `store.fail_next(..., method="resolve_trading_items")`,
+      `AddTradingItem.execute` raises `LookupFailed`, the list is still
+      empty and the store has no `request_trading_item` call; after the
+      failure is gone the same add succeeds (Stories 3, 4). Needs I12 and
+      A21t; run with `MARKET_DB_TEST_MYSQL_URL` set to a local test
+      database.
+
 ## Task Dependencies
 
 - **S1 → everything.** S2 and S4 need S1; run `pytest`, `ruff` and `mypy`
@@ -910,6 +984,9 @@ these two pairs.
     and `test_main_window.py` after each to confirm.
   - **E3** needs A15, A16 and I11. **E4** comes last.
   - **U19** needs U18. **A18t** needs A13.
+  - **Failed lookup message:** **D20 → I12, A19, A20.** **A19 → A21t.**
+    **A20 → U20.** **E5** needs I12 and A21t. The tests of each task need
+    nothing more than their own task.
 - **Not in this feature:** `store-sync-integration` adds the `sync_runs`
   table to `ensure_schema` (I4) and replaces the `Unavailable*` adapters
   in `composition.py` (U11) with the real ones.
@@ -939,4 +1016,5 @@ these two pairs.
 | 6 Busy bar and elapsed time for a Sync Run, cron run noticed | U16, U17, U18 |
 | 6 A failed status read doesn't stay on screen | U19 |
 | 4 A code the store gives no answer for | A18t |
+| 3 A failed lookup says the code could not be checked | D20, I12, A19, A20, A21t, U20, E5 |
 | Open Questions: installation guide | E4 |
