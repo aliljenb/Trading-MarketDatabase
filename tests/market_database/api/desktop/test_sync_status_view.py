@@ -112,3 +112,16 @@ def test_show_elapsed_none_hides_both_again(qtbot: QtBot) -> None:
     view.show_elapsed(None)
     assert not view.is_busy_bar_visible()
     assert view.elapsed_text() == ""
+
+
+def test_the_error_row_is_shown_only_when_there_is_an_error(qtbot: QtBot) -> None:
+    view = make(qtbot)
+    assert not view.is_error_row_shown()
+    view.set_status(SyncStatusDto("failed", "cron", START, END, "Store unreachable"))
+    assert view.is_error_row_shown()
+    assert view.error_text() == "Store unreachable"
+    view.set_status(SyncStatusDto("succeeded", "cron", START, END, None))
+    assert not view.is_error_row_shown()
+    view.set_status(SyncStatusDto("failed", "cron", START, END, "Store unreachable"))
+    view.set_status(None)  # never synced
+    assert not view.is_error_row_shown()

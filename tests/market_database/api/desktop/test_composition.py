@@ -1,6 +1,8 @@
+from pathlib import Path
 from typing import Any
 
 import pytest
+from PySide6.QtCore import QSettings
 from PySide6.QtWidgets import QPushButton
 from pytestqt.qtbot import QtBot
 from tis_client.sinks.memory import MemorySink
@@ -45,6 +47,10 @@ class Recorder:
         self.events.append("store_client")
         return self.store
 
+    def preferences(self) -> QSettings:
+        # Under the test's own home folder, never the user's real preferences.
+        return QSettings(str(Path.home() / "layout.ini"), QSettings.Format.IniFormat)
+
     def sink(self, settings: Settings) -> MemorySink:
         self.events.append("sink")
         return MemorySink()
@@ -57,6 +63,7 @@ def build(recorder: Recorder) -> MainWindow:
         store_client=recorder.store_client,
         sink=recorder.sink,
         schema=recorder.schema,
+        preferences=recorder.preferences,
     )
 
 
@@ -145,3 +152,18 @@ def test_the_add_button_works_when_only_the_window_is_kept(qtbot: QtBot) -> None
     view.set_input("aapl")  # malformed, so it is answered without a database
     view.click_add()
     qtbot.waitUntil(lambda: "not a valid code" in view.message(), timeout=5000)
+
+
+def test_the_layout_is_remembered_by_the_next_window(qtbot: QtBot) -> None:
+    first = build(Recorder())
+    qtbot.addWidget(first)
+    first.show()
+    first.resize(780, 700)  # fits the test screen: Qt restores no window wider than the screen
+    first.set_panel_widths([350, 425])
+    widths = first.panel_widths()
+    first.close()
+    second = build(Recorder())
+    qtbot.addWidget(second)
+    second.show()
+    assert (second.width(), second.height()) == (780, 700)
+    assert second.panel_widths() == widths

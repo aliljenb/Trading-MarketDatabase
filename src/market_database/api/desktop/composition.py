@@ -3,6 +3,7 @@
 from collections.abc import Callable
 from typing import Any
 
+from PySide6.QtCore import QSettings
 from tis_client.application.ports.store_api import StoreApi
 from tis_client.client import StoreClient
 from tis_client.sinks import Sink
@@ -20,6 +21,7 @@ from market_database.api.desktop.subscribed_trading_items_view import (
 )
 from market_database.api.desktop.sync_status_presenter import SyncStatusPresenter
 from market_database.api.desktop.sync_status_view import SyncStatusView
+from market_database.api.desktop.window_layout import WindowLayout
 from market_database.application.subscribed_trading_item.commands import (
     AddTradingItem,
     DeleteTradingItem,
@@ -63,6 +65,10 @@ def _store_client(settings: Settings) -> StoreApi:
     return StoreClient(settings.tis_base_url, settings.tis_api_key, client_name=CLIENT_NAME)
 
 
+def _preferences() -> QSettings:
+    return QSettings("MarketDatabase", "Desktop")
+
+
 def build_main_window(
     settings: Settings,
     *,
@@ -70,6 +76,7 @@ def build_main_window(
     store_client: Callable[[Settings], StoreApi] = _store_client,
     sink: Callable[[Settings], Sink] = build_sink,
     schema: Callable[[Any], None] = ensure_schema,
+    preferences: Callable[[], QSettings] = _preferences,
 ) -> MainWindow:
     """Create the schema if needed and wire the whole object graph.
 
@@ -119,4 +126,5 @@ def build_main_window(
             StartManualSync(sync_trigger),
             StopManualSync(sync_trigger),
         ),
+        WindowLayout(preferences()),
     )

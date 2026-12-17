@@ -77,3 +77,12 @@ These follow `design.md` § Subscribing a chunk. None changes behaviour.
 - **E3 was ticked before it had run.** `MARKET_DB_TEST_MYSQL_URL` was not set during the
   implementation. All integration tests, including E3, passed against MySQL 8.0.21 on
   2026-12-17, after the review.
+
+## Window layout (2026-12-17)
+
+Requested directly by the user and not in `design.md`: the window starts at 1350 × 750, the list
+and the side panels are split by a draggable divider (300 and 1050 wide at first), and the
+import's outcome table takes the spare height. `WindowLayout`
+(`api/desktop/window_layout.py`) has one responsibility: it remembers the window's size and
+panel widths between app starts, in the user's preferences through `QSettings` (part of
+PySide6). Tests pass their own preferences file.

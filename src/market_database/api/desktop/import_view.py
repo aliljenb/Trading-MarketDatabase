@@ -47,7 +47,10 @@ class ImportView(QWidget):
         self._error.setWordWrap(True)
         self._table = QTableWidget(0, 3)
         self._table.setHorizontalHeaderLabels(["Outcome", "Count", "Codes"])
-        self._table.horizontalHeader().setSectionResizeMode(2, QHeaderView.ResizeMode.Stretch)
+        header = self._table.horizontalHeader()
+        header.setSectionResizeMode(0, QHeaderView.ResizeMode.ResizeToContents)
+        header.setSectionResizeMode(1, QHeaderView.ResizeMode.ResizeToContents)
+        header.setSectionResizeMode(2, QHeaderView.ResizeMode.Stretch)
         self._table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
         self._table.hide()
 
@@ -58,7 +61,8 @@ class ImportView(QWidget):
         layout.addWidget(self._progress)
         layout.addWidget(self._note)
         layout.addWidget(self._error)
-        layout.addWidget(self._table)
+        layout.addWidget(self._table, 1)
+        layout.addStretch(0)  # keeps the panel at the top while the table is hidden
         self._button.clicked.connect(self._choose_file)
 
     def show_progress(self, progress: ImportProgressDto) -> None:

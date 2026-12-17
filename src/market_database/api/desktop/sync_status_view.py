@@ -46,12 +46,13 @@ class SyncStatusView(QWidget):
         self._elapsed.hide()
         self._button = QPushButton("Sync now")
 
-        form = QFormLayout()
+        self._form = form = QFormLayout()
         form.addRow("State", self._state)
         form.addRow("Trigger", self._trigger)
         form.addRow("Started", self._started)
         form.addRow("Finished", self._finished)
         form.addRow("Error", self._error)
+        form.setRowVisible(self._error, False)
         layout = QVBoxLayout(self)
         layout.addWidget(QLabel("<b>Sync status</b>"))
         layout.addLayout(form)
@@ -75,6 +76,7 @@ class SyncStatusView(QWidget):
             self._started.setText(_local(status.started_at))
             self._finished.setText(_local(status.finished_at) if status.finished_at else "")
             self._error.setText(status.error or "")
+        self._form.setRowVisible(self._error, bool(self._error.text()))
         self._refresh_button()
 
     def show_elapsed(self, text: str | None) -> None:
@@ -113,6 +115,9 @@ class SyncStatusView(QWidget):
 
     def error_text(self) -> str:
         return self._error.text()
+
+    def is_error_row_shown(self) -> bool:
+        return self._form.isRowVisible(self._error)
 
     def is_sync_now_enabled(self) -> bool:
         return self._button.isEnabled()
