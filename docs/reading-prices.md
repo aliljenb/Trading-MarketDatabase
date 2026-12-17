@@ -32,7 +32,6 @@ Save this as `read_prices.py`:
 ```python
 """Print the daily prices of one code from the local Market Database."""
 
-import os
 import sys
 from datetime import date
 
@@ -40,14 +39,16 @@ from tis_client.price_adjustment import AdjustmentError, adjust
 from tis_client.sinks import SinkError
 from tis_client.sinks.mysql import MySqlSink
 
+MARKET_DB_MYSQL_URL = 'mysql+pymysql://user:password@localhost:3306/market_database'
+TIS_SINK_TABLE_PREFIX = "tis_"
+
+CODE = 'AAPL.US'
+START_DATE = '2020-08-27'
+END_DATE = '2020-09-01'
 
 def read_prices(code, start, end, mode="split"):
-    """Return the daily bars of `code` from `start` to `end`, both included."""
-    url = os.environ["MARKET_DB_MYSQL_URL"]
-    prefix = os.environ.get("TIS_SINK_TABLE_PREFIX") or "tis_"
-
     # auto_migrate=False: never create or change tables, only read.
-    with MySqlSink(url, table_prefix=prefix, auto_migrate=False) as db:
+    with MySqlSink(MARKET_DB_MYSQL_URL, table_prefix=TIS_SINK_TABLE_PREFIX, auto_migrate=False) as db:
         items = {i.market_code: i for i in db.read_trading_items() if i.subscribed}
         if code not in items:
             raise LookupError(f"{code} is not in the Market Database")
@@ -60,23 +61,27 @@ def read_prices(code, start, end, mode="split"):
     adjusted = adjust(bars, actions, mode, currency=item.currency).bars
     return [bar for bar in adjusted if start <= bar.date <= end]
 
-
-def main():
-    if len(sys.argv) != 4:
-        sys.exit("Usage: python read_prices.py CODE START END")
-    code = sys.argv[1].upper()
-    start, end = date.fromisoformat(sys.argv[2]), date.fromisoformat(sys.argv[3])
-
-    try:
-        bars = read_prices(code, start, end)
-    except (LookupError, SinkError, AdjustmentError) as error:
-        sys.exit(f"Could not read prices: {error}")
-
+def print_bars(bars):
     for bar in bars:
         note = "  (provisional)" if bar.provisional else ""
         print(f"{bar.date}  close {bar.close:>12.4f}  volume {bar.volume:>14,}{note}")
-    print(f"{len(bars)} daily bars for {code}")
 
+def main():
+
+    start, end = date.fromisoformat(START_DATE), date.fromisoformat(END_DATE)
+
+    try:
+        bars = read_prices(CODE, start, end, mode='none')
+        print(f"\nNon-adjusted:")
+        print_bars(bars)
+        bars = read_prices(CODE, start, end, mode='split')
+        print(f"\nAdjusted with splits:")
+        print_bars(bars)
+        bars = read_prices(CODE, start, end, mode='total_return')
+        print(f"\nAdjusted with both splits and dividends:")
+        print_bars(bars)
+    except (LookupError, SinkError, AdjustmentError) as error:
+        sys.exit(f"Could not read prices: {error}")
 
 if __name__ == "__main__":
     main()
@@ -87,20 +92,32 @@ if __name__ == "__main__":
 Set the database URL, then give a code, a start date and an end date:
 
 ```bash
-export MARKET_DB_MYSQL_URL='mysql+pymysql://user:password@localhost:3306/market_database'
-python read_prices.py AAPL.US 2026-12-14 2026-12-16
+python read_prices.py
 ```
 
 The URL is the one in the Market Database's settings. If those settings also have
-`TIS_SINK_TABLE_PREFIX`, export that too.
+`TIS_SINK_TABLE_PREFIX`, use that too.
 
 The output looks like this:
 
 ```text
-2026-12-14  close     332.6700  volume     46,800,344
-2026-12-15  close     327.6800  volume     39,990,611
-2026-12-16  close     326.5700  volume     53,950,178
-3 daily bars for AAPL.US
+Non-adjusted:
+2020-08-27  close     500.0400  volume     38,888,096
+2020-08-28  close     499.2300  volume     46,907,479
+2020-08-31  close     129.0400  volume    225,702,688
+2020-09-01  close     134.1800  volume    152,470,142
+
+Adjusted with splits:
+2020-08-27  close     125.0100  volume    155,552,384
+2020-08-28  close     124.8075  volume    187,629,916
+2020-08-31  close     129.0400  volume    225,702,688
+2020-09-01  close     134.1800  volume    152,470,142
+
+Adjusted with both splits and dividends:
+2020-08-27  close     121.0599  volume    155,552,384
+2020-08-28  close     120.8638  volume    187,629,916
+2020-08-31  close     124.9626  volume    225,702,688
+2020-09-01  close     129.9402  volume    152,470,142
 ```
 
 ## Use it in your own code

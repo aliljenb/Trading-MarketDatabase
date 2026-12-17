@@ -12,6 +12,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from market_database.api.desktop.elapsed_time import format_duration
 from market_database.application.sync_run.dto import SyncStatusDto
 
 NEVER_SYNCED = "Never synced"
@@ -22,6 +23,15 @@ _TRIGGER_TEXT = {"manual": "Manual", "cron": "Scheduled (cron)"}
 
 def _local(moment: datetime) -> str:
     return moment.astimezone().strftime("%Y-%m-%d %H:%M:%S")
+
+
+def _finished_text(status: SyncStatusDto) -> str:
+    """The end time, with the duration when it is known; empty while running."""
+    if status.finished_at is None:
+        return ""
+    if status.duration is None:
+        return _local(status.finished_at)
+    return f"{_local(status.finished_at)} ({format_duration(status.duration)})"
 
 
 class SyncStatusView(QWidget):
@@ -74,7 +84,7 @@ class SyncStatusView(QWidget):
             self._state.setText(_STATE_TEXT.get(status.state, status.state))
             self._trigger.setText(_TRIGGER_TEXT.get(status.trigger, status.trigger))
             self._started.setText(_local(status.started_at))
-            self._finished.setText(_local(status.finished_at) if status.finished_at else "")
+            self._finished.setText(_finished_text(status))
             self._error.setText(status.error or "")
         self._form.setRowVisible(self._error, bool(self._error.text()))
         self._refresh_button()

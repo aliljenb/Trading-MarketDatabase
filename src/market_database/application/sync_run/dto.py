@@ -1,7 +1,7 @@
 """Data transfer objects of the Sync Run use cases."""
 
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timedelta
 
 
 @dataclass(frozen=True)
@@ -13,3 +13,4 @@ class SyncStatusDto:
     started_at: datetime
     finished_at: datetime | None
     error: str | None
+    duration: timedelta | None = None

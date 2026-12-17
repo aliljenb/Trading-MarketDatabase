@@ -59,6 +59,7 @@ def test_interrupt_is_a_failure_with_the_error_interrupted() -> None:
     run = running()
     run.interrupt(END)
     assert (run.state, run.error, run.finished_at) == (SyncRunState.FAILED, "Interrupted", END)
+    assert run.snapshot().duration is None  # END is when the interruption was noticed
 
 
 @pytest.mark.parametrize("action", ["succeed", "fail", "interrupt"])

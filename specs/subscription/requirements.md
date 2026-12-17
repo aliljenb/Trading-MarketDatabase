@@ -4,7 +4,7 @@
 
 - [x] Draft
 - [x] In Review
-- [x] Approved (amended 2026-12-17: requesting codes that are not onboarded, Stories 2 and 3; file limit 500; progress bars, Stories 2, 3 and 6; re-approved 2026-12-17)
+- [x] Approved (amended 2026-12-17: requesting codes that are not onboarded, Stories 2 and 3; file limit 500; progress bars, Stories 2, 3 and 6; re-approved 2026-12-17; amended 2026-12-17: duration of a finished sync run, Story 6; re-approved 2026-12-17)
 
 ## Introduction
 
@@ -261,6 +261,18 @@ feature only shows its status and lets the trader start it.
 - [ ] The desktop app shows, for the most recent sync run: its state
       (`running`, `succeeded` or `failed`), its start time, its end time
       (when finished), and how it was triggered (`manual` or `cron`).
+- [ ] For a `succeeded` or `failed` run, the app shows the run's duration
+      next to its end time: the recorded end time minus the recorded start
+      time, rounded down to the precision shown:
+  - below 0.1 seconds as `< 0.1 s`;
+  - from 0.1 seconds and below 1 minute in seconds with one decimal, e.g.
+    `0.4 s`;
+  - from 1 minute and below 1 hour as `M:SS`, e.g. `2:05`;
+  - from 1 hour as `H:MM:SS`, e.g. `1:02:05`.
+- [ ] No duration is shown for a run that is `running`, or for a run that
+      failed with the error "Interrupted". The end time of an interrupted
+      run can be the time the interruption was noticed, long after the run
+      stopped.
 - [ ] For a failed run, the error message recorded for that run is shown.
 - [ ] When no sync has ever run, the app shows "Never synced" instead of
       run details.

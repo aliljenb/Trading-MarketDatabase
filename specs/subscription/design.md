@@ -4,7 +4,7 @@
 
 - [x] Draft
 - [x] In Review
-- [x] Approved (amended 2026-12-17: requesting codes, file limit 500, progress bars, failed lookup message; re-approved 2026-12-17)
+- [x] Approved (amended 2026-12-17: requesting codes, file limit 500, progress bars, failed lookup message; re-approved 2026-12-17; amended 2026-12-17: duration of a finished Sync Run, refresh every 0.5 s while one is running; re-approved 2026-12-17)
 
 ## Overview
 
@@ -40,6 +40,10 @@ built on `tis-client`'s `StoreClient`. That adapter uses
   window closes.
 - **Progress bars:** the import bar shows codes processed. A manual add
   and a Sync Run show a busy bar, and a Sync Run also shows elapsed time.
+- **Sync duration:** a finished Sync Run shows how long it took next to its
+  end time. Most runs take less than a second, so the start and end time
+  alone usually look the same. While a run is `running`, the status is read
+  every 0.5 s, so the app doesn't show a run as running long after it ended.
 - **Sync status and trigger:** this feature only defines the ports
   (`SyncStatusReader`, `SyncTrigger`). `store-sync-integration` owns the
   Sync Run and implements both (`RecordedSyncStatusReader`,
@@ -93,7 +97,7 @@ action repairs (requirements Stories 4 and 5).
 | `TradingItemsFile` (`domain/subscribed_trading_item/trading_items_file.py`) | `codes: tuple[EodhdCode, ...]` (distinct, in first-seen order), `malformed: tuple[str, ...]` (distinct normalised lines) | Built by `TradingItemsFile.parse(content: bytes)`, in this order: decode as UTF-8, otherwise raise `UnreadableTradingItemsFile`. Strip a leading BOM. Split on `\r\n`/`\n`. Strip one pair of surrounding `"`. Normalise each line and drop blank ones. If no lines remain, raise `EmptyTradingItemsFile`. De-duplicate. If more than `MAX_CODES = 500` distinct lines remain, raise `TooManyCodes(count, MAX_CODES)`. Finally, split the lines into well-formed codes and `malformed`. Multi-column lines are not split, so they end up malformed. |
 | `ImportOutcome` (`domain/subscribed_trading_item/import_outcome.py`) | enum: `ADDED`, `REQUESTED`, `ALREADY_PRESENT`, `REJECTED_MALFORMED`, `REJECTED_UNKNOWN`, `REJECTED_UNSUPPORTED`, `FAILED` | Exactly the seven categories from Story 2. |
 | `ImportSummary` (`domain/subscribed_trading_item/import_summary.py`) | `outcomes: Mapping[str, ImportOutcome]` (key = normalised code or malformed line) | Each key has exactly one outcome. `merge(other)` refuses overlapping keys. `count(outcome)` and `codes(outcome)` give sorted lists for the summary view. |
-| `SyncRunSnapshot` (`domain/sync_run/value_objects.py`) | `state: SyncRunState` (`RUNNING`/`SUCCEEDED`/`FAILED`), `trigger: SyncRunTrigger` (`MANUAL`/`CRON`), `started_at: datetime`, `finished_at: datetime \| None`, `error: str \| None` | `finished_at` is `None` exactly when the state is `RUNNING`. `error` is non-`None` only when the state is `FAILED`. Datetimes are tz-aware UTC. This is a read-only view. The Sync Run itself belongs to `store-sync-integration`. |
+| `SyncRunSnapshot` (`domain/sync_run/value_objects.py`) | `state: SyncRunState` (`RUNNING`/`SUCCEEDED`/`FAILED`), `trigger: SyncRunTrigger` (`MANUAL`/`CRON`), `started_at: datetime`, `finished_at: datetime \| None`, `error: str \| None` | `finished_at` is `None` exactly when the state is `RUNNING`. `error` is non-`None` only when the state is `FAILED`. Datetimes are tz-aware UTC. This is a read-only view. The Sync Run itself belongs to `store-sync-integration`. `duration -> timedelta \| None` is derived, not stored: `finished_at - started_at`, or `None` when the run is `RUNNING` or its error is `INTERRUPTED` ("Interrupted"), because an abandoned run's end time is when it was noticed (Story 6). The constant `INTERRUPTED` moves from `entities.py` to `value_objects.py`, and `entities.py` imports it. |
 
 ### Domain Events
 
@@ -259,8 +263,10 @@ These are frozen dataclasses of primitives and live in
   The keys are the `ImportOutcome` names. `codes` omits
   `ALREADY_PRESENT`, which shows a count only (Story 2).
 - `SyncStatusDto(state: str, trigger: str, started_at: datetime,
-  finished_at: datetime | None, error: str | None)`. Times are UTC, and
-  the UI converts them to local time.
+  finished_at: datetime | None, error: str | None, duration: timedelta |
+  None)`. Times are UTC, and the UI converts them to local time.
+  `GetSyncStatus` copies `duration` from the snapshot, so the UI never
+  decides when a duration is meaningful.
 
 ## Infrastructure
 
@@ -353,15 +359,48 @@ emit signals. Names follow the glossary.
 | `AddTradingItemPresenter` (`add_trading_item_presenter.py`) | Sets the view busy, runs `AddTradingItem` in the background and maps each result or exception to a message that names the code (see § Messages). Emits `items_changed` when the code was added or requested. | `AddTradingItem` |
 | `ImportView` (`import_view.py`) | File-picker button, a `QProgressBar` with range 0–`total` and value `processed`, the label "_n_ of _N_ codes processed", a note line (see § Messages) and a summary table of counts plus code lists. The bar is shown only while `state` is `running`; the label stays. | `ImportProgressDto` |
 | `ImportPresenter` (`import_presenter.py`) | Reads the chosen file and calls `ImportTradingItemsFile.start`. Polls `job.progress()` every 1 s with a `QTimer` (satisfying the 2 s rule), and emits `items_changed` when the job finishes. `shutdown()` cancels the job and waits up to 5 s. | `ImportTradingItemsFile`, `ImportJob` |
-| `SyncStatusView` (`sync_status_view.py`) | Shows state, trigger, start and end time in local time, the error or "Never synced", and a "Sync now" button that is disabled while running. `show_elapsed(text \| None)` shows a busy bar with the elapsed time, or hides both for `None`. | `SyncStatusDto \| None` |
-| `SyncStatusPresenter` (`sync_status_presenter.py`) | Refreshes on start, after "Sync now" and every 5 s for as long as the app is open (Story 6 requires at least every 10 s while `running`). While `running`, a second `QTimer` updates the elapsed time every 1 s from `started_at` and an injected clock, without reading the database. It never shows a negative time. Emits `sync_running_changed` to the list presenter. `shutdown()` stops both timers and calls `StopManualSync` (5 s). | `GetSyncStatus`, `StartManualSync`, `StopManualSync` |
+| `SyncStatusView` (`sync_status_view.py`) | Shows state, trigger, start and end time in local time, the error or "Never synced", and the duration in parentheses after the end time when `duration` is not `None`, e.g. "2026-12-17 16:07:41 (0.1 s)", and a "Sync now" button that is disabled while running. `show_elapsed(text \| None)` shows a busy bar with the elapsed time, or hides both for `None`. | `SyncStatusDto \| None` |
+| `SyncStatusPresenter` (`sync_status_presenter.py`) | Refreshes on start, after "Sync now" and then for as long as the app is open: every 0.5 s while the last status read is `running`, otherwise every 5 s (Story 6 requires at least every 10 s while `running`). See § Refresh interval. While `running`, a second `QTimer` updates the elapsed time every 1 s from `started_at` and an injected clock, without reading the database. It never shows a negative time. Emits `sync_running_changed` to the list presenter. `shutdown()` stops both timers and calls `StopManualSync` (5 s). | `GetSyncStatus`, `StartManualSync`, `StopManualSync` |
 
 The busy bar works the same for a manual run and a cron run, because the
 presenter only uses the recorded Sync Run. Today the presenter stops
 refreshing when no run is `running`, so a cron run that starts while the
 app is open goes unnoticed. Refreshing all the time fixes that: the run
-appears, and Delete is disabled, within 5 s. Each refresh is one small
-read from the Market Database.
+appears, and Delete is disabled, within 5 s. Each refresh is a few small
+reads from the Market Database.
+
+### Refresh interval
+
+- **One timer, two intervals.** The presenter's refresh `QTimer` gets a new
+  interval when a status read shows that a run started or ended:
+  `RUNNING_REFRESH_INTERVAL_MS = 500` or `REFRESH_INTERVAL_MS = 5000`. Both
+  are constructor arguments, so tests can shorten them. The interval is only
+  set when it changes, because `QTimer.setInterval` restarts the timer.
+- **Reads never pile up.** A refresh is skipped while the previous one is
+  still going, as today. A failed read keeps the current interval.
+- **Cron runs too.** The presenter only uses the recorded Sync Run, so a cron
+  run is refreshed every 0.5 s once it has been noticed. A cron run shorter
+  than 5 s can start and end between two reads. The app then shows it as
+  finished without having shown it as running.
+- **The sync lock is not disturbed.** The abandoned-run check tries the lock
+  only when a run is recorded as `running`. The live run holds the lock then,
+  so the try fails at once.
+
+### Duration text
+
+`format_duration(duration: timedelta) -> str` (`elapsed_time.py`) rounds down
+to the precision shown:
+
+| Duration | Text |
+|----------|------|
+| below 0.1 s | `< 0.1 s` |
+| from 0.1 s, below 1 minute | `0.4 s`, `59.9 s` |
+| from 1 minute, below 1 hour | `2:05` |
+| from 1 hour | `1:02:05` |
+
+It works in whole microseconds, so no float rounding can turn 59.96 s into
+"60.0 s". It shares the `M:SS` / `H:MM:SS` part with `format_elapsed`, whose
+own text doesn't change.
 
 ### Messages
 
@@ -445,6 +484,7 @@ without being stored. Resubmitting the file repairs those codes
 | Each `*_view.py` | Renders one panel. |
 | Each `*_presenter.py` | Mediates between one panel's view and its use cases. |
 | `format_elapsed` (`elapsed_time.py`) | Formats how long a Sync Run has been running. |
+| `format_duration` (`elapsed_time.py`) | Formats how long a finished Sync Run took. |
 | `MainWindow` | Composes the panels into one window. |
 
 ## Testing Strategy
@@ -460,6 +500,8 @@ Tests mirror `src/` under `tests/market_database/…`.
   - `ImportSummary` merge and counts
   - `SubscribedTradingItem` identity
   - `SyncRunSnapshot` invariants
+  - `SyncRunSnapshot.duration`: succeeded, failed, running (`None`) and
+    interrupted (`None`)
 - **Application**: in-memory fakes for the repository, `PriceDataStore`,
   `SyncExclusion` and sync ports. The gateway is
   `TisTradingItemStoreGateway` over `tis_client.testing.FakeStore`, using
@@ -497,10 +539,14 @@ Tests mirror `src/` under `tests/market_database/…`.
   cancel, Delete disabled while syncing, every message in § Messages, the
   busy bar during an add, the import bar's value and its hiding at the
   end, the import summary, the sync busy bar and elapsed time (manual and
-  cron, with a fake clock) and their hiding when the run ends, a cron run
+  cron, with a fake clock) and their hiding when the run ends, the duration
+  after the end time and its absence for a running and an interrupted run,
+  the switch to the running refresh interval and back, a cron run
   that starts while the app is idle, "Never synced", the "Sync now" disabled state,
   close-during-import calling `cancel`, and close calling
   `StopManualSync`.
+- **Duration text** (pure): `format_duration` on both sides of each limit
+  (0.1 s, 1 minute, 1 hour), and 59.96 s as `59.9 s`.
 - **Settings:** each required variable missing or empty →
   `MissingSetting` naming it; the prefix default; the API key value never
   appears in the message. Playwright doesn't apply

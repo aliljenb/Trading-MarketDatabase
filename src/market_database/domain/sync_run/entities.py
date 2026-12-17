@@ -9,14 +9,13 @@ from market_database.domain.sync_run.exceptions import (
     InvalidSyncRunData,
 )
 from market_database.domain.sync_run.value_objects import (
+    INTERRUPTED,
     SyncRunId,
     SyncRunSnapshot,
     SyncRunState,
     SyncRunTrigger,
     VerificationCounts,
 )
-
-INTERRUPTED = "Interrupted"
 
 
 def _require_utc(name: str, value: datetime) -> None:

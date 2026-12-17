@@ -20,4 +20,5 @@ class GetSyncStatus:
             started_at=snapshot.started_at,
             finished_at=snapshot.finished_at,
             error=snapshot.error,
+            duration=snapshot.duration,
         )
