@@ -4,13 +4,16 @@ import re
 import uuid
 from collections.abc import Callable
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timedelta
 from enum import Enum
 from typing import ClassVar, Self
 
 from market_database.domain.shared.exceptions import NaiveTimestamp
 from market_database.domain.subscribed_trading_item.value_objects import TradingItemId
 from market_database.domain.sync_run.exceptions import InvalidSyncRunData, InvalidSyncRunSnapshot
+
+INTERRUPTED = "Interrupted"
+"""The error of a run that was stopped, or whose process went away."""
 
 
 class SyncRunState(Enum):
@@ -45,6 +48,17 @@ class SyncRunSnapshot:
             raise InvalidSyncRunSnapshot("a finished run needs finished_at")
         if self.error is not None and self.state is not SyncRunState.FAILED:
             raise InvalidSyncRunSnapshot("only a failed run can have an error")
+
+    @property
+    def duration(self) -> timedelta | None:
+        """How long the run took, or `None` when that is not known.
+
+        An interrupted run may have ended long before its `finished_at`, which is when the
+        interruption was noticed.
+        """
+        if self.finished_at is None or self.error == INTERRUPTED:
+            return None
+        return self.finished_at - self.started_at
 
     @staticmethod
     def _require_utc(name: str, value: datetime) -> None:

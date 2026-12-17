@@ -28,7 +28,11 @@ def test_none_when_never_synced() -> None:
         ),
         (
             SyncRunSnapshot(SyncRunState.SUCCEEDED, SyncRunTrigger.CRON, START, END),
-            SyncStatusDto("succeeded", "cron", START, END, None),
+            SyncStatusDto("succeeded", "cron", START, END, None, END - START),
+        ),
+        (
+            SyncRunSnapshot(SyncRunState.FAILED, SyncRunTrigger.CRON, START, END, "boom"),
+            SyncStatusDto("failed", "cron", START, END, "boom", END - START),
         ),
         (
             SyncRunSnapshot(SyncRunState.FAILED, SyncRunTrigger.CRON, START, END, "Interrupted"),

@@ -1,5 +1,5 @@
 import dataclasses
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 import pytest
 
@@ -19,3 +19,9 @@ def test_finished_at_and_error_are_optional() -> None:
     failed = SyncStatusDto("failed", "cron", NOW, NOW, "Interrupted")
     assert running.finished_at is None and running.error is None
     assert failed.finished_at == NOW and failed.error == "Interrupted"
+
+
+def test_duration_is_optional() -> None:
+    took = timedelta(seconds=2)
+    assert SyncStatusDto("succeeded", "cron", NOW, NOW, None).duration is None
+    assert SyncStatusDto("succeeded", "cron", NOW, NOW + took, None, took).duration == took

@@ -61,6 +61,24 @@ def test_naive_datetimes_are_rejected() -> None:
         )
 
 
+@pytest.mark.parametrize(
+    ("state", "error"),
+    [(SyncRunState.SUCCEEDED, None), (SyncRunState.FAILED, "Store unreachable")],
+)
+def test_a_finished_run_has_a_duration(state: SyncRunState, error: str | None) -> None:
+    snapshot = SyncRunSnapshot(state, SyncRunTrigger.CRON, START, END, error)
+    assert snapshot.duration == timedelta(minutes=3)
+
+
+def test_a_running_run_has_no_duration() -> None:
+    assert SyncRunSnapshot(SyncRunState.RUNNING, SyncRunTrigger.CRON, START).duration is None
+
+
+def test_an_interrupted_run_has_no_duration() -> None:
+    snapshot = SyncRunSnapshot(SyncRunState.FAILED, SyncRunTrigger.CRON, START, END, "Interrupted")
+    assert snapshot.duration is None
+
+
 def test_snapshot_is_frozen() -> None:
     snapshot = SyncRunSnapshot(SyncRunState.RUNNING, SyncRunTrigger.MANUAL, START)
     with pytest.raises(dataclasses.FrozenInstanceError):

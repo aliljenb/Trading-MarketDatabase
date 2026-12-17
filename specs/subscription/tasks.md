@@ -4,7 +4,7 @@
 
 - [x] Draft
 - [x] In Review
-- [x] Approved (amended 2026-12-17 for the amended requirements and design, and with the Failed lookup message tasks; the tasks above the Amendment heading are done and unchanged; re-approved 2026-12-17)
+- [x] Approved (amended 2026-12-17 for the amended requirements and design, and with the Failed lookup message tasks; the tasks above the Amendment heading are done and unchanged; re-approved 2026-12-17; amended 2026-12-17 with the Sync duration and refresh tasks; re-approved 2026-12-17)
 
 ## How to use this file
 
@@ -948,6 +948,81 @@ with the three checks.
       A21t; run with `MARKET_DB_TEST_MYSQL_URL` set to a local test
       database.
 
+### Sync duration and refresh (2026-12-17)
+
+From the amendment "duration of a finished Sync Run, refresh every 0.5 s
+while one is running" (Story 6; design § Value Objects, § DTOs, § Refresh
+interval, § Duration text). Paths as above. Each task pair ends with the
+three checks. The database and `composition.py` don't change.
+
+- [x] **D21** `src/domain/sync_run/value_objects.py` — add the read-only
+      property `SyncRunSnapshot.duration -> timedelta | None`:
+      `finished_at - started_at`, or `None` when the state is `RUNNING` or
+      `error` equals `INTERRUPTED`. Move the constant
+      `INTERRUPTED = "Interrupted"` here from
+      `src/domain/sync_run/entities.py`, which imports it. Per design §
+      Value Objects (Story 6).
+- [x] **D21t** `tests/domain/sync_run/test_value_objects.py` — the duration
+      of a succeeded run and of a failed run; `None` for a running run and
+      for a run that failed with "Interrupted".
+      `tests/domain/sync_run/test_entities.py` — the snapshot of a
+      `SyncRun` after `interrupt()` has no duration.
+- [x] **A22** `src/application/sync_run/dto.py` — add
+      `duration: timedelta | None = None` as the last field of
+      `SyncStatusDto`. The default keeps existing constructor calls valid.
+      Per design § DTOs.
+- [x] **A22t** `tests/application/sync_run/test_dto.py` — `duration` is
+      `None` by default and holds a given `timedelta`.
+- [x] **A23** `src/application/sync_run/queries.py` —
+      `GetSyncStatus.execute` copies `snapshot.duration` to the DTO. Per
+      design § DTOs (Story 6). Needs D21 and A22.
+- [x] **A23t** `tests/application/sync_run/test_queries.py` — the
+      parametrised cases expect the duration for a succeeded run and
+      `None` for a running and an interrupted run; add a case for a run
+      that failed with another error, which has a duration.
+- [x] **U21** `src/api/desktop/elapsed_time.py` — add
+      `format_duration(duration: timedelta) -> str` per design § Duration
+      text, with integer arithmetic on whole microseconds
+      (`duration // timedelta(...)`). Move the `M:SS` / `H:MM:SS` part of
+      `format_elapsed` to a private `_clock_text(seconds: int) -> str` that
+      both use. The text of `format_elapsed` doesn't change.
+- [x] **U21t** `tests/api/desktop/test_elapsed_time.py` — 0 s and 0.099 s →
+      `< 0.1 s`; 0.1 s → `0.1 s`; 0.476 s → `0.4 s`; 59.96 s → `59.9 s`;
+      60 s → `1:00`; 125 s → `2:05`; 3,599.9 s → `59:59`; 3,600 s →
+      `1:00:00`; 3,725 s → `1:02:05`. The `format_elapsed` tests stay
+      unchanged and pass.
+- [x] **U22** `src/api/desktop/sync_status_view.py` — `set_status` shows
+      "{end time} ({`format_duration(duration)`})" in the Finished row when
+      `duration` is not `None`, and the end time alone otherwise. Per
+      design § Components (Story 6). Needs A22 and U21.
+- [ ] **U22t** `tests/api/desktop/test_sync_status_view.py` — a finished run
+      with a duration shows both; an interrupted run shows the end time
+      without parentheses; a running run shows an empty Finished row, also
+      after a run with a duration was shown.
+- [x] **U23** `src/api/desktop/sync_status_presenter.py` — add
+      `RUNNING_REFRESH_INTERVAL_MS = 500` and the constructor argument
+      `running_refresh_interval_ms: int = RUNNING_REFRESH_INTERVAL_MS`. In
+      `_show_status`, where `running` differs from `self._running`, set the
+      refresh timer to the running interval when a run started and to
+      `refresh_interval_ms` when it ended. `_refresh_failed` leaves the
+      interval alone. Per design § Refresh interval (Story 6).
+- [ ] **U23t** `tests/api/desktop/test_sync_status_presenter.py` — with a
+      slow idle interval and a fast running interval:
+  - a manual run and a cron run that end are shown as finished without
+    waiting for the idle interval;
+  - after the run has ended, no more reads happen at the fast interval;
+  - a failed read during a run keeps the fast interval, and the end of the
+    run is still shown;
+  - after `shutdown()` during a run, no more reads happen.
+
+  The helper `build()` passes `running_refresh_interval_ms=interval`, so
+  the existing tests keep one interval.
+- [ ] **E6** Run the app against the local Market Database and click "Sync
+      now": the duration is shown after the end time, and "Running" clears
+      within about 1 second of the recorded end time. Needs U22 and U23.
+      This writes one Sync Run and needs the `TradingItemStore`, so the
+      trader does it or agrees to it first.
+
 ## Task Dependencies
 
 - **S1 → everything.** S2 and S4 need S1; run `pytest`, `ruff` and `mypy`
@@ -987,6 +1062,8 @@ with the three checks.
   - **Failed lookup message:** **D20 → I12, A19, A20.** **A19 → A21t.**
     **A20 → U20.** **E5** needs I12 and A21t. The tests of each task need
     nothing more than their own task.
+  - **Sync duration and refresh:** **D21, A22 → A23.** **A22, U21 → U22.**
+    **U23** needs nothing new. **E6** comes last.
 - **Not in this feature:** `store-sync-integration` adds the `sync_runs`
   table to `ensure_schema` (I4) and replaces the `Unavailable*` adapters
   in `composition.py` (U11) with the real ones.
@@ -1017,4 +1094,6 @@ with the three checks.
 | 6 A failed status read doesn't stay on screen | U19 |
 | 4 A code the store gives no answer for | A18t |
 | 3 A failed lookup says the code could not be checked | D20, I12, A19, A20, A21t, U20, E5 |
+| 6 Duration of a finished Sync Run | D21, A22, A23, U21, U22, E6 |
+| 6 Refresh every 0.5 s while a run is running | U23, E6 |
 | Open Questions: installation guide | E4 |

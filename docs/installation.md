@@ -116,7 +116,7 @@ It also shows that the URL and the API key work.
 
 Give each Market Database its own subscription, not one that another app uses.
 
-## 6. Add codes in the desktop app
+## 6. Run the desktop app and add codes
 
 ```bash
 PYTHONPATH=src python -m market_database.api.desktop

@@ -13,6 +13,7 @@ from market_database.application.errors import SyncInProgress
 from market_database.application.sync_run.dto import SyncStatusDto
 
 REFRESH_INTERVAL_MS = 5000
+RUNNING_REFRESH_INTERVAL_MS = 500
 ELAPSED_INTERVAL_MS = 1000
 SHUTDOWN_TIMEOUT_SECONDS = 5.0
 
@@ -47,6 +48,7 @@ class SyncStatusPresenter(QObject):
         refresh_interval_ms: int = REFRESH_INTERVAL_MS,
         clock: Callable[[], datetime] = _utc_now,
         elapsed_interval_ms: int = ELAPSED_INTERVAL_MS,
+        running_refresh_interval_ms: int = RUNNING_REFRESH_INTERVAL_MS,
         parent: QObject | None = None,
     ) -> None:
         super().__init__(parent)
@@ -55,13 +57,15 @@ class SyncStatusPresenter(QObject):
         self._start_sync = start_sync
         self._stop_sync = stop_sync
         self._clock = clock
+        self._refresh_interval_ms = refresh_interval_ms
+        self._running_refresh_interval_ms = running_refresh_interval_ms
         self._running = False
         self._refreshing = False
         self._closed = False
         self._started_at: datetime | None = None
         self._read_failure_shown = False
         # Refreshes for as long as the app is open, so a cron run that starts while the app is
-        # idle is noticed.
+        # idle is noticed. It refreshes more often during a run, so the end shows up quickly.
         self._timer = QTimer(self)
         self._timer.setInterval(refresh_interval_ms)
         self._timer.timeout.connect(self.refresh)
@@ -117,6 +121,10 @@ class SyncStatusPresenter(QObject):
             self._view.show_elapsed(None)
         if running != self._running:
             self._running = running
+            # Only on a change: setting the interval restarts the timer.
+            self._timer.setInterval(
+                self._running_refresh_interval_ms if running else self._refresh_interval_ms
+            )
             self.sync_running_changed.emit(running)
 
     def _update_elapsed(self) -> None:
