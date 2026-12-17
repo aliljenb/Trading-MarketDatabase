@@ -33,7 +33,7 @@ class _Deleter:
 
 class _Adder:
     def execute(self, raw: str) -> AddResultDto:
-        return AddResultDto(raw, False)
+        return AddResultDto(raw, "added")
 
 
 class _Importer:
@@ -121,3 +121,18 @@ def test_start_loads_the_list_and_the_sync_status(app: Window) -> None:
 def test_closing_shuts_down_the_import_and_the_sync_presenters(app: Window) -> None:
     app.window.close()
     assert sorted(app.calls) == ["import.shutdown", "sync.shutdown"]
+
+
+def test_the_initial_size_gives_the_list_a_narrow_panel(app: Window) -> None:
+    app.window.show()
+    assert app.window.width() == 1350
+    list_width, side_width = app.window.panel_widths()
+    assert list_width == pytest.approx(300, abs=10)
+    assert side_width > 3 * list_width
+
+
+def test_widening_the_window_widens_the_side_panels_only(app: Window) -> None:
+    app.window.show()
+    list_width, side_width = app.window.panel_widths()
+    app.window.resize(app.window.width() + 300, app.window.height())
+    assert app.window.panel_widths() == [list_width, side_width + 300]

@@ -95,7 +95,7 @@ def test_the_summary_is_shown_at_the_end(qtbot: QtBot, codes_file: Path) -> None
     [
         (UnreadableTradingItemsFile(), "not valid UTF-8"),
         (EmptyTradingItemsFile(), "no codes"),
-        (TooManyCodes(2001, 2000), "2001 distinct codes; the limit is 2000"),
+        (TooManyCodes(501, 500), "501 distinct codes; the limit is 500"),
     ],
 )
 def test_each_parse_error_is_shown_at_once(

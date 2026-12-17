@@ -7,6 +7,7 @@ from tis_client.application.ports.store_api import StoreApi
 from tis_client.application.ports.store_api_errors import StoreApiError
 
 from market_database.domain.subscribed_trading_item.exceptions import (
+    LookupFailed,
     MalformedTradingItemId,
     TradingItemStoreError,
 )
@@ -17,6 +18,7 @@ from market_database.domain.subscribed_trading_item.value_objects import (
     EodhdCode,
     TradingItemId,
 )
+from market_database.infrastructure.tis.request_refusals import refusal_of
 
 _Failure = (StoreApiError, ValidationError)
 
@@ -41,6 +43,18 @@ class TisTradingItemStoreGateway:
                 unknown=frozenset(EodhdCode(code) for code in response.unknown),
             )
         except (*_Failure, MalformedTradingItemId) as error:
+            raise LookupFailed(error) from error
+
+    def request(self, code: EodhdCode) -> TradingItemId:
+        try:
+            result = self._api.request_trading_item(code.value, subscribe=[self._subscription])
+            return TradingItemId(result.trading_item.trading_item_id)
+        except StoreApiError as error:
+            refusal = refusal_of(code, error)
+            if refusal is not None:
+                raise refusal from error
+            raise TradingItemStoreError(error) from error
+        except (ValidationError, MalformedTradingItemId) as error:
             raise TradingItemStoreError(error) from error
 
     def subscribe(self, ids: Sequence[TradingItemId]) -> None:

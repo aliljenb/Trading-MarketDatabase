@@ -1,5 +1,7 @@
 """Domain errors of the Subscribed Trading Item aggregate."""
 
+from enum import Enum
+
 
 class MalformedEodhdCode(ValueError):
     """The input is not a well-formed EODHD code once normalised."""
@@ -41,11 +43,27 @@ class TooManyCodes(Exception):
 
 
 class UnknownEodhdCode(Exception):
-    """The `TradingItemStore` does not know the code."""
+    """The `TradingItemStore` refused a request because the code is not in its Symbols."""
 
     def __init__(self, code: str) -> None:
         self.code = code
         super().__init__(f"Unknown EODHD code: {code}")
+
+
+class UnsupportedReason(Enum):
+    """Why the `TradingItemStore` does not support a code."""
+
+    EXCHANGE = "EXCHANGE"
+    ASSET_TYPE = "ASSET_TYPE"
+
+
+class UnsupportedEodhdCode(Exception):
+    """The `TradingItemStore` refused a request because of the code's exchange or asset type."""
+
+    def __init__(self, code: str, reason: UnsupportedReason) -> None:
+        self.code = code
+        self.reason = reason
+        super().__init__(f"Unsupported EODHD code: {code} ({reason.name})")
 
 
 class TradingItemStoreError(Exception):
@@ -54,6 +72,14 @@ class TradingItemStoreError(Exception):
     def __init__(self, cause: BaseException | str) -> None:
         self.cause = cause
         super().__init__(f"TradingItemStore call failed: {cause}")
+
+
+class RequestNotPermitted(TradingItemStoreError):
+    """The `TradingItemStore` refused a request because the API key may not request items."""
+
+
+class LookupFailed(TradingItemStoreError):
+    """A lookup of a code failed, so it is unknown whether the code is onboarded."""
 
 
 class PersistenceError(Exception):

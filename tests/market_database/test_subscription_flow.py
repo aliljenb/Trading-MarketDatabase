@@ -7,16 +7,19 @@ real. Needs `MARKET_DB_TEST_MYSQL_URL` (a database whose name contains "test").
 from datetime import date
 
 import pytest
+from tis_client.application.ports.store_api_errors import TransientError
 from tis_client.sinks.mysql import MySqlSink
 
 from market_database.application.subscribed_trading_item.commands import (
     AddTradingItem,
     DeleteTradingItem,
+    ImportTradingItemsFile,
     SubscribeCodes,
 )
 from market_database.application.subscribed_trading_item.queries import (
     ListSubscribedTradingItems,
 )
+from market_database.domain.subscribed_trading_item.exceptions import LookupFailed
 from market_database.domain.sync_run.exceptions import SyncInProgress
 from market_database.infrastructure.db.connection import ConnectionFactory
 from market_database.infrastructure.db.schema import ensure_schema
@@ -56,6 +59,7 @@ class App:
         gateway = TisTradingItemStoreGateway(store, SUBSCRIPTION)
         subscribe = SubscribeCodes(repository, gateway)
         self.add = AddTradingItem(subscribe)
+        self.import_file = ImportTradingItemsFile(subscribe)
         self.list = ListSubscribedTradingItems(repository)
         self.delete = DeleteTradingItem(
             TisSyncExclusion(self.sink), repository, gateway, TisPriceDataStore(self.sink)
@@ -80,7 +84,7 @@ def test_add_list_delete_under_a_sync_lock_and_restart(
     try:
         # Add three codes and list them.
         for code in CODES:
-            assert app.add.execute(code).already_present is False
+            assert app.add.execute(code).outcome == "added"
         assert [dto.code for dto in app.list.execute()] == sorted(CODES)
         assert members(store) == [item_id(1), item_id(2), item_id(3)]
 
@@ -127,7 +131,60 @@ def test_resubmitting_a_code_after_a_restart_is_already_present(
     calls = len(store.calls)
     second = App(mysql_url, table_prefix, store)
     try:
-        assert second.add.execute("aapl.us").already_present is True
+        assert second.add.execute("aapl.us").outcome == "already_present"
     finally:
         second.close()
     assert len(store.calls) == calls
+
+
+def test_a_code_that_is_not_onboarded_is_requested_and_a_file_can_request_more(
+    mysql_url: str, table_prefix: str, clean_database: None
+) -> None:
+    store = make_store(["AAPL.US"], listings=["NVDA.US", "AMD.US"])
+    first = App(mysql_url, table_prefix, store)
+    try:
+        assert first.add.execute("nvda.us").outcome == "requested"
+        assert [dto.code for dto in first.list.execute()] == ["NVDA.US"]
+        assert len(members(store)) == 1  # onboarded and subscribed by the one request call
+    finally:
+        first.close()
+
+    # After a restart the requested code is already present, and the store is not asked again.
+    second = App(mysql_url, table_prefix, store)
+    try:
+        calls = len(store.calls)
+        assert second.add.execute("NVDA.US").outcome == "already_present"
+        assert len(store.calls) == calls
+
+        # A file with one known, one onboardable and one unknown code.
+        job = second.import_file.start(b"AAPL.US\nAMD.US\nZZZ.US\n")
+        assert job.wait(10)
+        summary = job.progress().summary
+        assert summary.codes["ADDED"] == ["AAPL.US"]
+        assert summary.codes["REQUESTED"] == ["AMD.US"]
+        assert summary.codes["REJECTED_UNKNOWN"] == ["ZZZ.US"]
+        assert [dto.code for dto in second.list.execute()] == ["AAPL.US", "AMD.US", "NVDA.US"]
+        assert len(members(store)) == 3
+    finally:
+        second.close()
+
+
+def test_a_failed_lookup_changes_nothing_and_the_same_add_works_afterwards(
+    mysql_url: str, table_prefix: str, clean_database: None
+) -> None:
+    store = make_store([], listings=["NVDA.US"])
+    app = App(mysql_url, table_prefix, store)
+    try:
+        store.fail_next(TransientError("down"), method="resolve_trading_items")
+        with pytest.raises(LookupFailed):
+            app.add.execute("NVDA.US")
+        assert app.list.execute() == []
+        assert "request_trading_item" not in [name for name, _ in store.calls]
+        assert members(store) == []
+
+        # The failure is gone: the same add requests the code.
+        assert app.add.execute("NVDA.US").outcome == "requested"
+        assert [dto.code for dto in app.list.execute()] == ["NVDA.US"]
+        assert len(members(store)) == 1
+    finally:
+        app.close()

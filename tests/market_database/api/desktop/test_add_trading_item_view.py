@@ -41,3 +41,14 @@ def test_clear_input_and_message(qtbot: QtBot) -> None:
         view.click_add()
     view.show_message("Added AAPL.US.")
     assert view.message() == "Added AAPL.US."
+
+
+def test_the_busy_bar_is_hidden_until_busy_and_has_no_percentage(qtbot: QtBot) -> None:
+    view = AddTradingItemView()
+    qtbot.addWidget(view)
+    assert not view.is_busy_bar_visible()
+    view.set_busy(True)
+    assert view.is_busy_bar_visible()
+    assert view.busy_bar_range() == (0, 0)
+    view.set_busy(False)
+    assert not view.is_busy_bar_visible()

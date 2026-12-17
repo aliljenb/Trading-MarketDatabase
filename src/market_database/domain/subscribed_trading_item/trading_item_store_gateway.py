@@ -21,7 +21,21 @@ class Resolution:
 class TradingItemStoreGateway(Protocol):
     """Every method raises `TradingItemStoreError` on failure."""
 
-    def resolve(self, codes: Sequence[EodhdCode]) -> Resolution: ...
+    def resolve(self, codes: Sequence[EodhdCode]) -> Resolution:
+        """`unknown` means "not onboarded": such a code may still be onboardable.
+
+        Every failure is raised as `LookupFailed`.
+        """
+        ...
+
+    def request(self, code: EodhdCode) -> TradingItemId:
+        """Onboard `code` and add it to the Subscription, both or neither.
+
+        A code that has been onboarded in the meantime counts as success. Raises
+        `UnknownEodhdCode`, `UnsupportedEodhdCode` or `RequestNotPermitted` on a refusal, and
+        `TradingItemStoreError` on any other failure.
+        """
+        ...
 
     def subscribe(self, ids: Sequence[TradingItemId]) -> None:
         """Idempotent: an id that is already a member counts as success."""

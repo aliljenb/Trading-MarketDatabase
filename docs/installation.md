@@ -20,7 +20,7 @@ the text says otherwise.
 | Python | 3.12 or later. Check with `python3.12 --version` |
 | MySQL | 8.0.19 or later, with permission to create a database and a user. MariaDB is not supported |
 | GitHub access | An SSH key that can read this repository and `Trading-TIS-Client`. Both are private |
-| `TradingItemStore` | Its base URL, and an API key with the scopes `read` and `subscriptions:write` |
+| `TradingItemStore` | Its base URL, and an API key with the scopes `read`, `subscriptions:write` and `trading_items:request` |
 | A desktop session | Only for the desktop app. The scheduled sync runs without one |
 
 The operator of the `TradingItemStore` issues the API key and sees it only once, so save it in
@@ -94,7 +94,11 @@ import os
 from tis_client.client import NotFound, StoreClient
 
 name = os.environ["TIS_SUBSCRIPTION"]
-with StoreClient(os.environ["TIS_BASE_URL"], os.environ["TIS_API_KEY"]) as client:
+with StoreClient(
+    os.environ["TIS_BASE_URL"],
+    os.environ["TIS_API_KEY"],
+    client_name="<your-client-name-in-trading-item-store>",
+) as client:
     try:
         client.get_subscription(name)
         print(f"{name} already exists, nothing changed")
@@ -119,10 +123,20 @@ PYTHONPATH=src python -m market_database.api.desktop
 ```
 
 Add codes one at a time with **Add**, or many at once with **Submit a file of codes...**. The
-file is UTF-8 text with one code per line, such as `AAPL.US`, and at most 2,000 codes.
+file is UTF-8 text with one code per line, such as `AAPL.US`, and at most 500 codes. While a
+file is processed, a progress bar shows how many codes are done. A single add shows a moving
+bar until the result appears.
 
-The `TradingItemStore` must already hold a code before you can add it. If it doesn't, the app
-rejects it as unknown. Ask the operator of the store to add it there first.
+If the `TradingItemStore` doesn't hold a code yet, the app asks it to onboard the code, which
+needs the scope `trading_items:request`. This works for codes in the store's Symbols, on an
+exchange and of an asset type the store supports. The code is added to your list at once, and
+the store loads its price data in the background, so the data arrives with a later sync (step
+7). The app reports a code the store refuses as unknown (not in its Symbols) or unsupported
+(its exchange or asset type).
+
+Requested codes use the store's quota for the external data provider: each code costs a few
+calls once, and a few calls every trading day for as long as it stays. Request only what you
+need.
 
 On a machine without a desktop, run the app on another machine with the same settings.
 `MARKET_DB_MYSQL_URL` must then point to the same database, and the MySQL user must be allowed
@@ -130,7 +144,9 @@ to connect from that machine.
 
 ## 7. Run the first sync
 
-Click **Sync now** in the app, or run:
+Click **Sync now** in the app. While a sync runs, the app shows a moving bar and the time
+elapsed since it started. It doesn't show a percentage. A sync started by the scheduled
+command shows up in the app within a few seconds. Or run:
 
 ```bash
 PYTHONPATH=src python -m market_database.api.cli.sync; echo "exit code $?"
@@ -178,6 +194,7 @@ hand as in step 7.
 | `'cryptography' package is required for …` | MySQL doesn't offer an encrypted connection. Turn on TLS in the MySQL server |
 | `Market Database configuration error (privileges or schema version)` | The MySQL user lacks a privilege from step 3, the server is too old, or the tables come from another `tis-client` version |
 | `TradingItemStore authentication failed` | The API key is wrong or revoked, or lacks a scope from step 1 |
+| "The API key may not request trading items" in the app | The key lacks the scope `trading_items:request`. Ask the operator for a new key with `read`, `subscriptions:write` and `trading_items:request`, and put it in `TIS_API_KEY` for the app and the scheduled sync. Codes the store already holds can still be added |
 | `TradingItemStore: Subscription or resource not found` | `TIS_SUBSCRIPTION` is misspelt or belongs to another API client, or step 5 was skipped |
 | `TradingItemStore unreachable` | Check `TIS_BASE_URL` and the network |
 | `Sync Run skipped: another sync holds the lock` | Another sync is running, so this is normal. Wait for it to finish |

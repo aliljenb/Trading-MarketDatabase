@@ -58,3 +58,31 @@ and converts any other offset to UTC, instead of rejecting it.
 rewrote an approved spec (`specs/local-market-data/design.md`). `[tool.ruff]` now has
 `extend-exclude = ["specs", "docs"]`, so the project's `ruff check . && ruff format .`
 leaves the specs alone. The accidental edit was reverted.
+
+## Amendment 2026-12-17 (requesting codes): small deviations
+
+These follow `design.md` § Subscribing a chunk. None changes behaviour.
+
+- **A13/A16: `Generator`, not `Iterator`.** `SubscribeCodes.execute` is annotated
+  `Generator[SubscribeResult, None, None]`, so `ImportJob` can `close()` it when a cancel
+  stops a chunk between two requests. This replaces `execute_detailed` (A3/A4 above).
+- **A16: `StepResult` protocol.** `SubscribeResult` lives in `commands.py`, which imports
+  `ImportJob`, so `import_job.py` describes the result with a small read-only protocol
+  (`summary`, `causes`), as it does for `ChunkSubscriber` (A5 above).
+- **A13: codes with no answer.** A code that is neither resolved nor unknown still fails with
+  "the store gave no answer for the code". Only codes the store reports as unknown are
+  requested.
+- **D17: `test_dto.py`.** The new outcomes broke the five-key expectation in
+  `test_dto.py`, which A12t covers. It was updated in D17 so the suite stayed green.
+- **E3 was ticked before it had run.** `MARKET_DB_TEST_MYSQL_URL` was not set during the
+  implementation. All integration tests, including E3, passed against MySQL 8.0.21 on
+  2026-12-17, after the review.
+
+## Window layout (2026-12-17)
+
+Requested directly by the user and not in `design.md`: the window starts at 1350 × 750, the list
+and the side panels are split by a draggable divider (300 and 1050 wide at first), and the
+import's outcome table takes the spare height. `WindowLayout`
+(`api/desktop/window_layout.py`) has one responsibility: it remembers the window's size and
+panel widths between app starts, in the user's preferences through `QSettings` (part of
+PySide6). Tests pass their own preferences file.

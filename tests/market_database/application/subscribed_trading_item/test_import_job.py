@@ -1,17 +1,20 @@
 import threading
-from collections.abc import Sequence
+from collections.abc import Generator, Sequence
 from datetime import UTC, datetime
 
 from tis_client.application.ports.store_api_errors import TransientError
 from tis_client.testing import FakeStore
 
-from market_database.application.subscribed_trading_item.commands import SubscribeCodes
+from market_database.application.subscribed_trading_item.commands import (
+    SubscribeCodes,
+    SubscribeResult,
+)
 from market_database.application.subscribed_trading_item.import_job import (
     CHUNK_SIZE,
     ImportJob,
 )
 from market_database.domain.subscribed_trading_item.entities import SubscribedTradingItem
-from market_database.domain.subscribed_trading_item.import_summary import ImportSummary
+from market_database.domain.subscribed_trading_item.trading_item_store_gateway import Resolution
 from market_database.domain.subscribed_trading_item.trading_items_file import TradingItemsFile
 from market_database.domain.subscribed_trading_item.value_objects import (
     EodhdCode,
@@ -21,7 +24,13 @@ from market_database.infrastructure.tis.trading_item_store_gateway import (
     TisTradingItemStoreGateway,
 )
 from tests.market_database.fakes import InMemorySubscribedTradingItemRepository
-from tests.market_database.store_fixtures import SUBSCRIPTION, item_id, make_store, members
+from tests.market_database.store_fixtures import (
+    SUBSCRIPTION,
+    item_id,
+    make_store,
+    members,
+    refusal,
+)
 
 NOW = datetime(2026, 12, 17, 12, 0, tzinfo=UTC)
 
@@ -44,11 +53,38 @@ class Spy:
         self.release = threading.Event()
         self.release.set()
 
-    def execute(self, codes: Sequence[EodhdCode]) -> ImportSummary:
+    def execute(self, codes: Sequence[EodhdCode]) -> Generator[SubscribeResult, None, None]:
         self.sizes.append(len(codes))
         self.entered.set()
         assert self.release.wait(5)
         return self.inner.execute(codes)
+
+
+class PausingGateway:
+    """Delegates to the real gateway, but blocks inside one numbered `request` call."""
+
+    def __init__(self, inner: TisTradingItemStoreGateway, block_on_request: int) -> None:
+        self._inner = inner
+        self._block_on = block_on_request
+        self.requests = 0
+        self.entered = threading.Event()
+        self.release = threading.Event()
+
+    def resolve(self, codes: Sequence[EodhdCode]) -> Resolution:
+        return self._inner.resolve(codes)
+
+    def request(self, code: EodhdCode) -> TradingItemId:
+        self.requests += 1
+        if self.requests == self._block_on:
+            self.entered.set()
+            assert self.release.wait(5)
+        return self._inner.request(code)
+
+    def subscribe(self, ids: Sequence[TradingItemId]) -> None:
+        self._inner.subscribe(ids)
+
+    def unsubscribe(self, ids: Sequence[TradingItemId]) -> None:
+        self._inner.unsubscribe(ids)
 
 
 def setup(
@@ -162,3 +198,87 @@ def test_a_job_with_only_malformed_lines_finishes_at_once() -> None:
     assert job.wait(10)
     assert job.progress().state == "finished"
     assert spy.sizes == []
+
+
+def test_progress_moves_after_every_requested_code_and_a_cancel_stops_after_the_step() -> None:
+    store = make_store([], listings=names(3))
+    repository = InMemorySubscribedTradingItemRepository()
+    gateway = PausingGateway(TisTradingItemStoreGateway(store, SUBSCRIPTION), block_on_request=2)
+    job = ImportJob(file_of(names(3)), SubscribeCodes(repository, gateway, now=lambda: NOW))
+    job.start()
+    assert gateway.entered.wait(5)
+    assert job.progress().processed == 1  # the first request is already counted
+    assert job.progress().summary.counts["REQUESTED"] == 1
+    job.cancel()
+    gateway.release.set()
+    assert job.wait(10)
+    progress = job.progress()
+    assert progress.state == "cancelled"
+    assert (progress.processed, progress.summary.counts["REQUESTED"]) == (2, 2)
+    assert gateway.requests == 2  # the third code was never requested
+    assert len(repository.list_all()) == 2
+    assert len(members(store)) == 2  # nothing subscribed but not stored
+
+
+def test_a_cancel_during_the_last_step_still_finishes_the_job() -> None:
+    store = make_store([], listings=names(2))
+    repository = InMemorySubscribedTradingItemRepository()
+    gateway = PausingGateway(TisTradingItemStoreGateway(store, SUBSCRIPTION), block_on_request=2)
+    job = ImportJob(file_of(names(2)), SubscribeCodes(repository, gateway, now=lambda: NOW))
+    job.start()
+    assert gateway.entered.wait(5)
+    job.cancel()
+    gateway.release.set()
+    assert job.wait(10)
+    assert (job.progress().state, job.progress().processed) == ("finished", 2)
+
+
+def test_an_unexpected_error_halfway_fails_only_the_codes_without_an_outcome() -> None:
+    store = make_store(["AAPL.US"], listings=["NVDA.US", "AMD.US"])
+    store.fail_next(RuntimeError("bug"), method="request_trading_item")  # type: ignore[arg-type]
+    repository = InMemorySubscribedTradingItemRepository()
+    gateway = TisTradingItemStoreGateway(store, SUBSCRIPTION)
+    job = ImportJob(
+        file_of(["AAPL.US", "NVDA.US", "AMD.US"]),
+        SubscribeCodes(repository, gateway, now=lambda: NOW),
+    )
+    job.start()
+    assert job.wait(10)
+    progress = job.progress()
+    assert progress.state == "finished"
+    assert progress.processed == 3
+    assert progress.summary.codes["ADDED"] == ["AAPL.US"]
+    assert progress.summary.codes["FAILED"] == ["AMD.US", "NVDA.US"]
+
+
+def test_a_missing_scope_is_reported_and_the_remaining_codes_fail() -> None:
+    store = make_store([], listings=names(3))
+    store.fail_next(refusal("insufficient_scope", 403), method="request_trading_item")
+    repository = InMemorySubscribedTradingItemRepository()
+    gateway = TisTradingItemStoreGateway(store, SUBSCRIPTION)
+    job = ImportJob(file_of(names(3)), SubscribeCodes(repository, gateway, now=lambda: NOW))
+    assert job.progress().request_not_permitted is False
+    job.start()
+    assert job.wait(10)
+    progress = job.progress()
+    assert progress.request_not_permitted is True
+    assert (progress.processed, progress.summary.counts["FAILED"]) == (3, 3)
+    assert [n for n, _ in store.calls].count("request_trading_item") == 1
+
+
+def test_requested_and_rejected_codes_are_counted_and_listed() -> None:
+    store = make_store(["AAPL.US"], listings=["NVDA.US", "AMD.US"])
+    store.fail_next(refusal("unsupported_exchange"), method="request_trading_item")
+    repository = InMemorySubscribedTradingItemRepository()
+    gateway = TisTradingItemStoreGateway(store, SUBSCRIPTION)
+    job = ImportJob(
+        file_of(["AAPL.US", "NVDA.US", "AMD.US", "ZZZ.US"]),
+        SubscribeCodes(repository, gateway, now=lambda: NOW),
+    )
+    job.start()
+    assert job.wait(10)
+    summary = job.progress().summary
+    assert summary.codes["ADDED"] == ["AAPL.US"]
+    assert summary.codes["REJECTED_UNSUPPORTED"] == ["NVDA.US"]
+    assert summary.codes["REQUESTED"] == ["AMD.US"]
+    assert summary.codes["REJECTED_UNKNOWN"] == ["ZZZ.US"]

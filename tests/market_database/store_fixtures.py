@@ -5,9 +5,10 @@ from datetime import UTC, date, datetime
 from decimal import Decimal
 from typing import Any
 
+from tis_client.application.ports.store_api_errors import CallContext, StoreError
 from tis_client.contract.bar import Bar
 from tis_client.contract.events import ChangeEvent, parse_change_event
-from tis_client.contract.messages import Subscription
+from tis_client.contract.messages import Listing, Problem, Subscription
 from tis_client.contract.trading_item import TradingItem
 from tis_client.testing import FakeStore
 
@@ -53,12 +54,40 @@ def bar(number: int) -> Bar:
     )
 
 
+def listing(code: str) -> Listing:
+    """A stock listing the store can onboard (`trading_item_id` is `None`)."""
+    symbol, exchange = code.split(".")
+    return Listing.model_validate(
+        {
+            "eodhd_code": code,
+            "code": symbol,
+            "exchange": exchange,
+            "name": f"{symbol} Inc",
+            "currency": "USD",
+            "asset_type": "stock",
+        }
+    )
+
+
+def refusal(problem_code: str, status: int = 422) -> StoreError:
+    """The error the store gives when it refuses `POST /v1/trading-items`."""
+    problem = Problem(type="about:blank", title="Refused", status=status, code=problem_code)
+    return StoreError(
+        context=CallContext(method="POST", path="/v1/trading-items", status=status, problem=problem)
+    )
+
+
 def make_store(
     codes: Iterable[str],
     subscription: str = SUBSCRIPTION,
     store_type: type[FakeStore] = FakeStore,
+    listings: Iterable[str] = (),
 ) -> FakeStore:
-    """A store that knows `codes` (ids 1, 2, …) and has an empty `subscription`."""
+    """A store that knows `codes` (ids 1, 2, …) and has an empty `subscription`.
+
+    `listings` are codes the store can onboard when asked: it holds a listing for each, but no
+    Trading Item.
+    """
     items = [trading_item(code, n) for n, code in enumerate(codes, start=1)]
     empty = Subscription(
         name=subscription,
@@ -69,7 +98,9 @@ def make_store(
         created_at=datetime(2026, 1, 1, tzinfo=UTC),
         updated_seq=0,
     )
-    return store_type(trading_items=items, subscriptions=[empty])
+    store = store_type(trading_items=items, subscriptions=[empty])
+    store.add_listings(listing(code) for code in listings)
+    return store
 
 
 def members(store: FakeStore, subscription: str = SUBSCRIPTION) -> list[str]:

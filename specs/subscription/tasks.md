@@ -4,7 +4,7 @@
 
 - [x] Draft
 - [x] In Review
-- [x] Approved
+- [x] Approved (amended 2026-12-17 for the amended requirements and design, and with the Failed lookup message tasks; the tasks above the Amendment heading are done and unchanged; re-approved 2026-12-17)
 
 ## How to use this file
 
@@ -50,6 +50,33 @@ your answers. They can be back-ported into design.md through
    non-empty and start with `itm_`, but names no exception. Task D3 adds
    `MalformedTradingItemId` to `exceptions.py` so the domain doesn't
    raise a bare `ValueError` (`backend.md`).
+
+## Amendment 2026-12-17
+
+Requirements and design were amended: codes the `TradingItemStore` has in
+its Symbols but hasn't onboarded are requested (Stories 2 and 3), the file
+limit is 500, and progress bars are shown (Stories 2, 3 and 6). Every task
+before this heading is done and stays ticked. The tasks under
+**Amendment tasks** change that code. Where one overrides an earlier task,
+it says so. Do them in the order of § Task Dependencies. Deviations found
+during implementation go in `implementation-notes.md`, as before. The one
+that is already known: design § Subscribing a chunk replaces
+`execute_detailed` (note A3/A4 there).
+
+Four small points the design leaves open, settled here:
+
+1. **Elapsed time format** (U17, U18): `M:SS` below one hour, `H:MM:SS`
+   from one hour, shown as `Elapsed 1:23`.
+2. **Clock for the elapsed time** (U18): `SyncStatusPresenter` takes
+   `clock: Callable[[], datetime] = lambda: datetime.now(UTC)` so tests
+   can fake the time.
+3. **`ImportProgressDto.request_not_permitted`** (A12) defaults to `False`,
+   so the many tests that build the DTO without it keep working.
+4. **`FakeStore` refusals.** `FakeStore.request_trading_item` only
+   reproduces `unknown_provider_symbol`. Tests get the other refusals
+   with `FakeStore.fail_next(StoreError(context=CallContext(status=422,
+   problem=Problem(...))), method="request_trading_item")` (F2 adds a
+   builder for it).
 
 ## Task order
 
@@ -539,6 +566,388 @@ Design). Names follow the glossary.
       requirement, `pip install -r requirements.txt`, and
       `python -m market_database.api.desktop` (run with `PYTHONPATH=src`).
 
+## Amendment tasks
+
+Paths as above (`src/` = `src/market_database/`, `tests/` =
+`tests/market_database/`). Each task pair ends with the three checks.
+
+### Domain (`src/domain/subscribed_trading_item/`)
+
+- [x] **D16** `trading_items_file.py` — change `MAX_CODES` from `2_000` to
+      `500` (design § Value Objects; Story 2).
+- [x] **D16t** `tests/domain/subscribed_trading_item/test_trading_items_file.py`
+      — replace the 2,000 and 2,001 cases with exactly 500 accepted and
+      501 rejected (`TooManyCodes(501, 500)`), and with 500 distinct plus
+      duplicates accepted. Also change the example numbers in
+      `tests/domain/subscribed_trading_item/test_exceptions.py` and
+      `tests/api/desktop/test_import_presenter.py` from `2001`/`2000` to
+      `501`/`500` (the expected text "501 distinct codes; the limit is
+      500").
+- [x] **D17** `import_outcome.py` — add `REQUESTED` and
+      `REJECTED_UNSUPPORTED` to `ImportOutcome` (design § Value Objects;
+      Story 2). Overrides D6.
+- [x] **D17t** `tests/domain/subscribed_trading_item/test_import_outcome.py`
+      — exactly the seven members.
+- [x] **D18** `exceptions.py` — add the enum `UnsupportedReason`
+      (`EXCHANGE`, `ASSET_TYPE`), `UnsupportedEodhdCode(code, reason)`
+      and `RequestNotPermitted(cause)` as a subclass of
+      `TradingItemStoreError`. Reword the `UnknownEodhdCode` docstring:
+      the store refuses a request because the code isn't in its Symbols
+      (design § Domain Exceptions; Stories 2, 3).
+- [x] **D18t** `tests/domain/subscribed_trading_item/test_exceptions.py` —
+      `UnsupportedEodhdCode` keeps `code` and `reason` and its message
+      names both; `RequestNotPermitted` keeps `cause` and
+      `isinstance(error, TradingItemStoreError)` is true.
+- [x] **D19** `trading_item_store_gateway.py` — add
+      `request(code: EodhdCode) -> TradingItemId` to
+      `TradingItemStoreGateway`, with a docstring: onboards the code and
+      adds it to the Subscription, both or neither; a code onboarded in the
+      meantime counts as success; raises `UnknownEodhdCode`,
+      `UnsupportedEodhdCode` or `RequestNotPermitted` on a refusal and
+      `TradingItemStoreError` otherwise. Add to the `resolve` docstring
+      that `unknown` means "not onboarded" (design § Repository
+      Interfaces; Stories 2, 3).
+- [x] **D19t** Covered by I11t, which runs the real adapter, and by `mypy`
+      on every caller.
+
+### Test fixtures
+
+- [x] **F2** `tests/store_fixtures.py` — add `listing(code: str) ->
+      Listing` (a stock listing for `code`, `trading_item_id=None`),
+      `refusal(code: str, status: int) -> StoreError` (a 422 or 403
+      `StoreError` carrying a `Problem` with the given problem code, built
+      with `CallContext`), and an optional `listings: Iterable[str] = ()`
+      argument of `make_store` that seeds them with
+      `FakeStore.add_listings`. Per design § Testing Strategy
+      (Application) and clarification 4.
+- [x] **F2t** `tests/test_store_fixtures.py` (new) — a seeded listing is
+      onboarded by `FakeStore.request_trading_item` and an unseeded code is
+      refused with `unknown_provider_symbol`; `refusal(...)` raised through
+      `fail_next` carries its `problem.code`; existing `make_store` calls
+      without `listings` behave as before.
+
+### Infrastructure (`src/infrastructure/tis/`)
+
+- [x] **I10** `request_refusals.py` (new) — implement
+      `refusal_of(code: EodhdCode, error: StoreApiError) -> Exception |
+      None`, keyed on `error.problem.code`:
+      `unknown_provider_symbol` → `UnknownEodhdCode`;
+      `unsupported_exchange` → `UnsupportedEodhdCode(code, EXCHANGE)`;
+      `unsupported_asset_type` → `UnsupportedEodhdCode(code, ASSET_TYPE)`;
+      `insufficient_scope` → `RequestNotPermitted(error)`; anything else,
+      including a 401, `subscription_forbidden` and an error without a
+      problem body, → `None`. Use `tis_client`'s `ProblemCode` where it has
+      the value (it has no entry for the unsupported and scope codes, so
+      keep those as module constants). Per design § Repository
+      Implementations (Stories 2, 3).
+- [x] **I10t** `tests/infrastructure/tis/test_request_refusals.py` (new) —
+      one case per mapped code, and the non-refusals listed above map to
+      `None` (design § Testing Strategy, Refusal mapping).
+- [x] **I11** `trading_item_store_gateway.py` — add
+      `TisTradingItemStoreGateway.request(code)`: call
+      `self._api.request_trading_item(code.value,
+      subscribe=[self._subscription])` and return
+      `TradingItemId(result.trading_item.trading_item_id)`. On a
+      `StoreApiError`, raise `refusal_of(code, error)` if it is not `None`,
+      otherwise `TradingItemStoreError`; a `ValidationError` or
+      `MalformedTradingItemId` also becomes `TradingItemStoreError`. Per
+      design § Repository Implementations (Stories 2, 3, 4).
+- [x] **I11t** `tests/infrastructure/tis/test_trading_item_store_gateway.py`
+      — over `FakeStore` with `make_store(..., listings=[...])`: a seeded
+      listing is onboarded and is a member afterwards, with
+      `request_trading_item` called once and no `add_to_subscription`
+      call; a code that is already onboarded returns its id and is a
+      member; an unseeded code raises `UnknownEodhdCode`; `refusal(...)`
+      errors raise `UnsupportedEodhdCode` (both reasons) and
+      `RequestNotPermitted`; a `TransientError` and a 401 raise plain
+      `TradingItemStoreError`, and `RequestNotPermitted` is not raised
+      for them.
+
+### Application (`src/application/`)
+
+- [x] **A12** `subscribed_trading_item/dto.py` — change `AddResultDto` to
+      `(code: str, outcome: Literal["added", "requested",
+      "already_present"])`, and add `request_not_permitted: bool = False`
+      as the last field of `ImportProgressDto` (clarification 3). Per
+      design § DTOs. Overrides A1.
+- [x] **A12t** `tests/application/subscribed_trading_item/test_dto.py` —
+      frozen and primitive; `ImportSummaryDto.counts` has all seven
+      outcome names; `request_not_permitted` defaults to `False`. Also
+      change the `AddResultDto(...)` construction in
+      `tests/api/desktop/test_main_window.py` (line 36) to
+      `AddResultDto(raw, "added")`.
+- [x] **A13** `subscribed_trading_item/commands.py` — replace
+      `SubscribeResult.failures` with `causes: Mapping[str, Exception]`
+      (the cause of every `REJECTED_*` and `FAILED` code), delete
+      `execute_detailed`, and make `SubscribeCodes.execute(codes)` a
+      generator of `SubscribeResult`: steps 1–4 of design § Subscribing a
+      chunk (already present; resolve; one subscribe call and `add` each
+      code → `ADDED`; yield one result unless it is empty). Codes the
+      store did not resolve are not decided here: they are passed on to
+      A14, and until A14 is done they are yielded as `REJECTED_UNKNOWN`,
+      as today. Update the one direct caller in
+      `tests/application/subscribed_trading_item/test_delete_trading_item.py`
+      (line 67) to consume the generator with `list(...)`: a generator
+      that nobody iterates does nothing.
+- [x] **A13t** `tests/application/subscribed_trading_item/test_subscribe_codes.py`
+      — the existing outcome, failure and retry cases rewritten for the
+      generator (`list(use_case.execute(...))`, merging the summaries): a
+      persistence failure on the presence read fails the whole chunk; a
+      store failure in resolve fails every remaining code and requests
+      nothing; a subscribe failure fails the resolved codes; a local `add`
+      failure followed by a retry that repairs it; resubmitting the same
+      codes gives all `ALREADY_PRESENT` with zero `FakeStore` writes.
+- [x] **A14** `subscribed_trading_item/commands.py` — add step 5 of
+      design § Subscribing a chunk: for each unresolved code, one at a
+      time, `gateway.request(code)`, then `repository.add(...)` →
+      `REQUESTED`, then yield a result for that code.
+      `UnknownEodhdCode` → `REJECTED_UNKNOWN`; `UnsupportedEodhdCode` →
+      `REJECTED_UNSUPPORTED`; `TradingItemStoreError` or
+      `PersistenceError` → `FAILED` and the next code is still tried;
+      `RequestNotPermitted` → this code and every remaining code `FAILED`
+      in one last result. Each cause goes into `SubscribeResult.causes`
+      (Stories 2, 3, 4).
+- [x] **A14t** same test file — with `make_store(..., listings=[...])`:
+      an onboardable code is `REQUESTED` and stored, and is a member
+      after one `request_trading_item` call; each refusal gives its
+      outcome and cause; one failed request leaves the others unaffected;
+      `RequestNotPermitted` fails the rest without calling the store
+      again; a failed lookup requests nothing; a requested code whose
+      local `add` fails is `ADDED` on retry; one result is yielded per
+      requested code, in order, and stopping the iteration early leaves
+      the rest neither requested nor stored.
+- [x] **A15** `subscribed_trading_item/commands.py` — change
+      `AddTradingItem.execute(raw)` to read the single `SubscribeResult`,
+      return `AddResultDto(code, "added" | "requested" |
+      "already_present")`, and for `REJECTED_UNKNOWN`,
+      `REJECTED_UNSUPPORTED` or `FAILED` raise the cause from
+      `SubscribeResult.causes` (`UnknownEodhdCode`,
+      `UnsupportedEodhdCode`, `RequestNotPermitted`,
+      `TradingItemStoreError` or `PersistenceError`; a failure keeps the
+      code in its message as today). Overrides A4 (Story 3).
+- [x] **A15t** `tests/application/subscribed_trading_item/test_add_trading_item.py`
+      — added, requested, already present, malformed (no gateway call),
+      unknown, each unsupported reason, `RequestNotPermitted`, store
+      failure, local failure; the `AddResultDto(...)` assertions rewritten
+      for `outcome`.
+- [x] **A16** `subscribed_trading_item/import_job.py` — change
+      `ChunkSubscriber.execute` to return `Iterator[SubscribeResult]`.
+      `ImportJob._process` merges each result as it arrives, adds
+      `len(result.summary.outcomes)` to `processed`, and checks the cancel
+      flag after each result as well as between chunks. If the chunk
+      raises an unexpected exception, the chunk's codes that have no
+      outcome yet become `FAILED` and the job carries on. After a result
+      whose causes contain a `RequestNotPermitted` the job sets
+      `request_not_permitted`, which `progress()` returns in
+      `ImportProgressDto`. Per design § Commands (Story 2). Overrides A5.
+- [x] **A16t** `tests/application/subscribed_trading_item/test_import_job.py`
+      — the `Spy` wrapper iterates the generator; 120 codes still run as
+      chunks of 50, 50 and 20; progress moves after every requested code;
+      cancel between two requests keeps the finished codes and leaves the
+      rest neither requested nor stored; an unexpected exception halfway
+      through a chunk fails only the codes without an outcome;
+      `request_not_permitted` is set and the remaining codes are
+      `FAILED`; `ALREADY_PRESENT` is still counted but not listed.
+- [x] **A17** `errors.py` — re-export `UnsupportedEodhdCode`,
+      `UnsupportedReason` and `RequestNotPermitted` (design § Messages).
+- [x] **A17t** `tests/application/test_errors.py` — the set of exported
+      names includes the three new ones, each the same class as the
+      domain one.
+
+### API layer, desktop (`src/api/desktop/`)
+
+- [x] **U13** `add_trading_item_view.py` — add a `QProgressBar` with range
+      `(0, 0)`, shown by `set_busy(True)` and hidden by `set_busy(False)`;
+      add `is_busy_bar_visible() -> bool` for tests (design § Components;
+      Story 3). Overrides U4.
+- [x] **U13t** `tests/api/desktop/test_add_trading_item_view.py` — the bar
+      is hidden at first, visible while busy, hidden again afterwards, and
+      its range is `(0, 0)`.
+- [x] **U14** `add_trading_item_presenter.py` — map each result and
+      exception to the texts in design § Messages: "Requested {code}. Its
+      price data arrives with a later sync." for `"requested"`, and
+      messages for `UnknownEodhdCode`, each `UnsupportedEodhdCode` reason
+      and `RequestNotPermitted`. Check `RequestNotPermitted` before
+      `TradingItemStoreError`. Read `result.outcome` instead of
+      `already_present`, and emit `items_changed` for `"added"` and
+      `"requested"` only. Overrides U5 (Stories 3, 4).
+- [x] **U14t** `tests/api/desktop/test_add_trading_item_presenter.py` —
+      one case per row of § Messages and per outcome; `items_changed`
+      only for added and requested; the busy bar is visible while the call
+      runs; the existing `AddResultDto(..., already_present=...)` calls
+      rewritten.
+- [x] **U15** `import_view.py` — add a `QProgressBar` (range
+      `0`–`total`, value `processed`) shown only while
+      `progress.state == "running"`; add `Requested` (after `Added`) and
+      `Rejected - unsupported` (after `Rejected - unknown`) to
+      `OUTCOME_LABELS`; add a note label that shows "Price data for the
+      requested codes arrives with a later sync." when the `REQUESTED`
+      count is above 0, and "Codes that aren't onboarded failed: the API
+      key may not request trading items. It needs the scope
+      trading_items:request." when `progress.request_not_permitted` (both
+      when both apply). Add `progress_bar_value() -> tuple[int, int]`,
+      `is_progress_bar_visible() -> bool` and `note() -> str` for tests
+      (design § Components, § Messages; Story 2). Overrides U6.
+- [x] **U15t** `tests/api/desktop/test_import_view.py` — bar value and
+      maximum follow `processed` and `total`, visible while running and
+      hidden when finished or cancelled while the text stays; seven rows
+      in the summary; each note case; `ALREADY_PRESENT` still a count
+      only.
+- [x] **U16** `sync_status_view.py` — add a `QProgressBar` with range
+      `(0, 0)` and an elapsed-time `QLabel`, and `show_elapsed(text: str |
+      None)`, which shows both with the text, or hides both for `None`;
+      add `is_busy_bar_visible()` and `elapsed_text()` for tests (design §
+      Components; Story 6). Overrides U8.
+- [x] **U16t** `tests/api/desktop/test_sync_status_view.py` — hidden at
+      first, shown with the text, hidden again for `None`.
+- [x] **U17** `api/desktop/elapsed_time.py` (new) — implement
+      `format_elapsed(started_at: datetime, now: datetime) -> str`:
+      `Elapsed M:SS` below one hour and `Elapsed H:MM:SS` from one hour,
+      and `Elapsed 0:00` when `now` is before `started_at`
+      (clarification 1; design § Components, "never shows a negative
+      time").
+- [x] **U17t** `tests/api/desktop/test_elapsed_time.py` (new) — 0 s, 5 s,
+      59 s, 60 s, 3,599 s, 3,600 s, 25 h, and `now` before `started_at`.
+- [x] **U18** `sync_status_presenter.py` — refresh every 5 s for as long as
+      the app is open (start the refresh timer in `start()`, and stop it
+      only in `shutdown()`); add a second `QTimer`, 1 s, that is active
+      only while the run is `running` and calls
+      `view.show_elapsed(format_elapsed(status.started_at, clock()))`
+      without reading the database; call `view.show_elapsed(None)` when the
+      run is not `running`; take `clock` (clarification 2); `shutdown()`
+      stops both timers. Per design § Components and § Frontend Design
+      (Stories 6, 7). Overrides U9.
+- [x] **U18t** `tests/api/desktop/test_sync_status_presenter.py` — rewrite
+      the three timer tests: the refresh timer runs while idle (a cron run
+      that starts while the app is idle appears and emits
+      `sync_running_changed(True)` at the next refresh); the elapsed text
+      follows a fake clock while running and disappears when the run ends;
+      the elapsed update makes no `GetSyncStatus` call; a manual run and a
+      cron run (`trigger="cron"`) behave the same; `shutdown` stops both
+      timers. The other tests stay.
+
+### End to end and documentation
+
+- [x] **E3** `tests/test_subscription_flow.py` — extend the integration
+      flow (real MySQL repository and sink, gateway over `FakeStore`
+      seeded with `listings`): add an onboardable code through
+      `AddTradingItem` (outcome `requested`, it is listed and a member in
+      the store), add it again after a restart (`already_present`, no
+      store write), import a file with one known, one onboardable and one
+      unknown code (`Added`, `Requested`, `Rejected - unknown`), and
+      change the two existing `.already_present` assertions to
+      `.outcome == ...` (Stories 2, 3, 4).
+- [x] **E4** `docs/installation.md` — in § 1 list the scope
+      `trading_items:request` with `read` and `subscriptions:write`; in §
+      6 replace "at most 2,000 codes" with 500 and replace the paragraph
+      "The `TradingItemStore` must already hold a code…" with a short
+      description of requesting (the code must be in the store's Symbols;
+      the store loads its price data in the background; the price data
+      arrives with a later sync; unsupported exchange or asset type is
+      refused); add a troubleshooting row for "the API key may not request
+      trading items" (the key lacks `trading_items:request`) next to the
+      existing authentication row. Also describe the progress bars in one
+      sentence in § 6 and § 7. Per design § Open Questions (deployment).
+      **Test:** `tests/test_readme_sync.py` still passes, and the three
+      checks pass (the docs are not Python, so there is no new test;
+      read the changed sections back).
+
+### Review follow-up (2026-12-17)
+
+Found by `/review subscription`; the user approved adding and implementing
+these two pairs.
+
+- [x] **U19** `sync_status_presenter.py` — when a status read succeeds,
+      clear the message "Could not read the sync status (…)" that an
+      earlier failed read left. Clear only that message: "A sync is already
+      in progress." and "Could not start sync: …" stay until the next
+      "Sync now". Needed since U18 refreshes all the time, so one brief
+      failure would otherwise stay on screen (design § Components,
+      `SyncStatusPresenter`; Story 6).
+- [x] **U19t** `tests/api/desktop/test_sync_status_presenter.py` — the
+      message goes away after the next successful read; a start error is
+      still shown after a later successful read, also when it replaced a
+      read failure.
+- [x] **A18t** `tests/application/subscribed_trading_item/test_subscribe_codes.py`
+      — a code that the gateway reports as neither resolved nor unknown is
+      `FAILED` with a `TradingItemStoreError`, is neither requested nor
+      stored, and leaves the other codes unaffected. Test only: A13 already
+      implements it (`implementation-notes.md`, "codes with no answer").
+
+### Failed lookup message (2026-12-17)
+
+From the design amendment "failed lookup message" (design § Domain
+Exceptions, § Subscribing a chunk, § Messages; Story 3: a failed lookup
+says the code "could not be checked"). Paths as above. Each task pair ends
+with the three checks.
+
+- [x] **D20** `src/domain/subscribed_trading_item/exceptions.py` — add
+      `LookupFailed(TradingItemStoreError)`, with the docstring "A lookup
+      of a code failed, so it is unknown whether the code is onboarded."
+      It takes `cause` like its base class. Also change the docstring of
+      `TradingItemStoreGateway.resolve`
+      (`trading_item_store_gateway.py`): every failure is raised as
+      `LookupFailed`. Per design § Domain Exceptions and § Repository
+      Interfaces.
+- [x] **D20t** `tests/domain/subscribed_trading_item/test_exceptions.py` —
+      `LookupFailed` keeps `cause`, is an instance of
+      `TradingItemStoreError`, and is not a `RequestNotPermitted`.
+- [x] **I12** `src/infrastructure/tis/trading_item_store_gateway.py` —
+      `TisTradingItemStoreGateway.resolve` raises `LookupFailed(error)`
+      instead of `TradingItemStoreError(error)` for every failure
+      (`_Failure` and `MalformedTradingItemId`). `request`, `subscribe`
+      and `unsubscribe` still raise `TradingItemStoreError`. Per design §
+      Repository Implementations (Story 3). Needs D20.
+- [x] **I12t** `tests/infrastructure/tis/test_trading_item_store_gateway.py`
+      — the parametrised `test_store_failures_become_trading_item_store_errors`
+      expects `LookupFailed` for `resolve` and a plain
+      `TradingItemStoreError` (not a `LookupFailed`) for `subscribe` and
+      `unsubscribe`; `test_a_malformed_id_from_the_store_is_a_store_error`
+      expects `LookupFailed`; the other `request` tests assert that
+      `LookupFailed` is not raised.
+- [x] **A19** `src/application/subscribed_trading_item/commands.py` — in
+      `SubscribeCodes.execute`, the code the store gave no answer for gets
+      `LookupFailed("the store gave no answer for the code")` as its cause
+      instead of `TradingItemStoreError`. The `resolve` failure path needs
+      no change: the gateway now raises `LookupFailed`, which the existing
+      `except TradingItemStoreError` catches. Per design § Subscribing a
+      chunk, step 2. Needs D20.
+- [x] **A19t** `tests/application/subscribed_trading_item/test_subscribe_codes.py`
+      — a failed `resolve` (via `fail_next`) gives every missing code the
+      cause `LookupFailed` and requests nothing; the "no answer" test
+      (A18t) expects `LookupFailed`; a failed subscribe call and a failed
+      request give a `TradingItemStoreError` that is not a
+      `LookupFailed`.
+- [x] **A20** `src/application/errors.py` — re-export `LookupFailed`
+      (design § Messages). Needs D20.
+- [x] **A20t** `tests/application/test_errors.py` — the set of exported
+      names includes `LookupFailed`, the same class as the domain one.
+- [x] **A21t** `tests/application/subscribed_trading_item/test_add_trading_item.py`
+      — `AddTradingItem.execute` raises `LookupFailed`, naming the code in
+      its message, when the lookup fails and when the store gives no
+      answer for the code, and a plain `TradingItemStoreError` when the
+      subscribe call fails. Test only: `AddTradingItem._named` already
+      rebuilds a `TradingItemStoreError` subclass with the code in its
+      message, so it needs no change. Needs A19.
+- [x] **U20** `src/api/desktop/add_trading_item_presenter.py` — in
+      `_describe`, add a branch for `LookupFailed` before
+      `TradingItemStoreError`: "{code} could not be checked: the
+      TradingItemStore call failed. Nothing was changed. Try again." The
+      `TradingItemStoreError` text stays "Could not add {code}: the
+      TradingItemStore call failed. Try again." Per design § Messages
+      (Story 3). Needs A20.
+- [x] **U20t** `tests/api/desktop/test_add_trading_item_presenter.py` —
+      the new message in full, with the code named, and the list is not
+      told (`items_changed` not emitted); a plain `TradingItemStoreError`
+      still shows "Could not add …" and not "could not be checked".
+- [x] **E5** `tests/test_subscription_flow.py` — extend the integration
+      flow: with `store.fail_next(..., method="resolve_trading_items")`,
+      `AddTradingItem.execute` raises `LookupFailed`, the list is still
+      empty and the store has no `request_trading_item` call; after the
+      failure is gone the same add succeeds (Stories 3, 4). Needs I12 and
+      A21t; run with `MARKET_DB_TEST_MYSQL_URL` set to a local test
+      database.
+
 ## Task Dependencies
 
 - **S1 → everything.** S2 and S4 need S1; run `pytest`, `ruff` and `mypy`
@@ -559,6 +968,25 @@ Design). Names follow the glossary.
 - **U10** needs U3, U5, U7 and U9. **U11** needs A1–A10, I1–I9 and U10.
   **U12** needs I2 and U11.
 - **E1** needs I6–I8 and A7. **E2** comes last.
+- **Amendment:**
+  - **D16–D19** need nothing new. D18 needs D1; D19 needs D18 and D2/D3.
+  - **F2 → I11t, A14t.** F2 needs S1.
+  - **I10 → I11.** I10 needs D18. I11 needs D19 and the existing I1.
+    I10 and I11 come before the application tasks (their tests run over
+    the real gateway), as I1 did.
+  - **D17 → A12 → A13 → A14 → A15.** A12 needs D17. A13 needs D19 and
+    I11. A14 needs D18. A15 needs A12–A14.
+  - **A13 → A16.** A16 needs A12 and A14. **A17** needs D18.
+  - **U13 → U14** (U14 needs A15 and A17). **U15** needs A12, A16 and
+    D17 (labels). **U16, U17 → U18.**
+  - **U14, U15, U18** need nothing from `composition.py` and
+    `main_window.py`, which stay unchanged: run `test_composition.py`
+    and `test_main_window.py` after each to confirm.
+  - **E3** needs A15, A16 and I11. **E4** comes last.
+  - **U19** needs U18. **A18t** needs A13.
+  - **Failed lookup message:** **D20 → I12, A19, A20.** **A19 → A21t.**
+    **A20 → U20.** **E5** needs I12 and A21t. The tests of each task need
+    nothing more than their own task.
 - **Not in this feature:** `store-sync-integration` adds the `sync_runs`
   table to `ensure_schema` (I4) and replaces the `Unavailable*` adapters
   in `composition.py` (U11) with the real ones.
@@ -574,3 +1002,19 @@ Design). Names follow the glossary.
 | 5 Delete a code | D10, D13, A7, I7, I8, U2, U3, E1 |
 | 6 Sync status | D11, D14, A2, A9, I9, U8, U9 |
 | 7 Trigger a sync | D12, D15, A10, I9, U8, U9, U10 |
+
+### Amendment coverage
+
+| Story / design item | Tasks |
+|---------------------|-------|
+| 2 Requesting codes from a file, new outcomes | D17, D18, A13, A14, A16, A17, U15, E3 |
+| 2 File limit 500 | D16 |
+| 2 Import progress bar and notes | A12, A16, U15 |
+| 3 Requesting a single code, refusal messages | D18, D19, F2, I10, I11, A14, A15, U14, E3 |
+| 3 Busy bar for a single add | U13, U14 |
+| 4 Consistency (request subscribes in the same call; retry repairs) | I11, A14, E3 |
+| 6 Busy bar and elapsed time for a Sync Run, cron run noticed | U16, U17, U18 |
+| 6 A failed status read doesn't stay on screen | U19 |
+| 4 A code the store gives no answer for | A18t |
+| 3 A failed lookup says the code could not be checked | D20, I12, A19, A20, A21t, U20, E5 |
+| Open Questions: installation guide | E4 |

@@ -14,12 +14,16 @@ def test_each_name_is_the_domain_class(name: str) -> None:
 def test_every_error_the_ui_handles_is_exported() -> None:
     assert set(errors.__all__) == {
         "EmptyTradingItemsFile",
+        "LookupFailed",
         "MalformedEodhdCode",
         "PersistenceError",
+        "RequestNotPermitted",
         "SyncInProgress",
         "SyncNotConfigured",
         "TooManyCodes",
         "TradingItemStoreError",
         "UnknownEodhdCode",
         "UnreadableTradingItemsFile",
+        "UnsupportedEodhdCode",
+        "UnsupportedReason",
     }

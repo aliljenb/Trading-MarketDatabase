@@ -2,7 +2,7 @@
 
 | Context | Owner (spec) | Responsibility | Key terms |
 |---------|--------------|----------------|-----------|
-| Subscription Management | `specs/subscription/` | Maintains the internal list of Subscribed Trading Items and keeps the `TradingItemStore` Subscription in step with it: add, import, delete. | Subscribed Trading Item, EODHD code, Trading Items file, Import Job |
+| Subscription Management | `specs/subscription/` | Maintains the internal list of Subscribed Trading Items and keeps the `TradingItemStore` Subscription in step with it: add, request, import, delete. | Subscribed Trading Item, EODHD code, Trading Items file, Import Job |
 | Store Sync | `specs/store-sync-integration/` | Runs Sync Runs that copy price data for the Subscription from the `TradingItemStore` into the local sink, verify and repair recent data, and record their status. | Sync Run, Sync status, Sync lock, Verification, Unrepaired drift, Rebuild, Price data |
 | Price Data Access | `specs/local-market-data/` | Serves the local price data to the trader's other Python apps through the read-only price data reader. Reads, never writes. | Price data reader, Daily bar, Corporate action, Adjustment mode, Adjustment basis, Price history |
 | TradingItemStore (external) | separate project | The source of truth for Trading Items, price data and Subscriptions. | Trading Item, Trading Item ID, Subscription |
@@ -21,7 +21,9 @@ Price Data Access ──(conformist: tis-client ReplicaReads + adjust())──�
 - **Subscription Management → TradingItemStore:** customer/supplier
   through an anti-corruption layer. `tis-client` types and exceptions stay
   inside `infrastructure/tis/`, and the domain sees only `EodhdCode`,
-  `TradingItemId` and `TradingItemStoreError`.
+  `TradingItemId` and its own exceptions, such as `TradingItemStoreError`.
+  It also requests codes that aren't onboarded yet. The store owns the
+  onboarding and the Backfill that follow.
 - **Subscription Management → Store Sync:** Subscription Management only
   reads the latest Sync Run, starts a manual one, and excludes deletes
   while a run holds the shared sink lock. Membership changes reach Store

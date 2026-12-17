@@ -45,6 +45,9 @@ class JournalGateway:
     def resolve(self, codes: Sequence[EodhdCode]) -> Resolution:
         return self._inner.resolve(codes)
 
+    def request(self, code: EodhdCode) -> TradingItemId:
+        return self._inner.request(code)
+
     def subscribe(self, ids: Sequence[TradingItemId]) -> None:
         self._inner.subscribe(ids)
 
@@ -64,7 +67,7 @@ class World:
         self.use_case = DeleteTradingItem(
             self.exclusion, self.repository, JournalGateway(gateway, self.journal), self.price_data
         )
-        SubscribeCodes(self.repository, gateway, now=lambda: NOW).execute([AAPL])
+        list(SubscribeCodes(self.repository, gateway, now=lambda: NOW).execute([AAPL]))
         self.journal.clear()
         self.repository.calls.clear()
         self.store.calls.clear()
