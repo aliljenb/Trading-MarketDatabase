@@ -19,6 +19,9 @@ matching that list.
 
 ### Install
 
+For a new machine, follow the step-by-step guide in [docs/installation.md](docs/installation.md).
+It also covers the MySQL user and the subscription. In short:
+
 ```bash
 python -m venv .venv && source .venv/bin/activate
 pip install -r requirements.txt
