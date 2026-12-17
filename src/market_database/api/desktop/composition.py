@@ -29,21 +29,29 @@ from market_database.application.subscribed_trading_item.commands import (
 from market_database.application.subscribed_trading_item.queries import (
     ListSubscribedTradingItems,
 )
-from market_database.application.sync_run.commands import StartManualSync, StopManualSync
+from market_database.application.sync_run.commands import (
+    RunSyncRun,
+    StartManualSync,
+    StopManualSync,
+)
+from market_database.application.sync_run.enums import SyncRunTrigger
+from market_database.application.sync_run.manual_sync_trigger import ManualSyncTrigger
 from market_database.application.sync_run.queries import GetSyncStatus
+from market_database.application.sync_run.sync_status_reader import RecordedSyncStatusReader
 from market_database.infrastructure.db.connection import ConnectionFactory
 from market_database.infrastructure.db.schema import ensure_schema
 from market_database.infrastructure.repositories.mysql_subscribed_trading_item_repository import (
     MySqlSubscribedTradingItemRepository,
 )
-from market_database.infrastructure.settings import Settings
-from market_database.infrastructure.sync_run.unavailable import (
-    UnavailableSyncStatusReader,
-    UnavailableSyncTrigger,
+from market_database.infrastructure.repositories.mysql_sync_run_repository import (
+    MySqlSyncRunRepository,
 )
+from market_database.infrastructure.settings import Settings
 from market_database.infrastructure.tis.price_data_store import TisPriceDataStore
 from market_database.infrastructure.tis.sink_factory import build_sink
+from market_database.infrastructure.tis.store_synchronizer import TisStoreSynchronizer
 from market_database.infrastructure.tis.sync_exclusion import TisSyncExclusion
+from market_database.infrastructure.tis.sync_lock_probe import TisSyncLockProbe
 from market_database.infrastructure.tis.trading_item_store_gateway import (
     TisTradingItemStoreGateway,
 )
@@ -72,13 +80,21 @@ def build_main_window(
     schema(factory)
 
     repository = MySqlSubscribedTradingItemRepository(factory)
-    gateway = TisTradingItemStoreGateway(store_client(settings), settings.tis_subscription)
+    store = store_client(settings)
+    gateway = TisTradingItemStoreGateway(store, settings.tis_subscription)
     shared_sink = sink(settings)
     price_data = TisPriceDataStore(shared_sink)
     exclusion = TisSyncExclusion(shared_sink)
-    # Replaced by the real adapters when `store-sync-integration` is built.
-    status_reader = UnavailableSyncStatusReader()
-    sync_trigger = UnavailableSyncTrigger()
+    sync_runs = MySqlSyncRunRepository(factory)
+    status_reader = RecordedSyncStatusReader(sync_runs, TisSyncLockProbe(shared_sink))
+    synchronizer = TisStoreSynchronizer(
+        store,
+        shared_sink,
+        settings.tis_subscription,
+        SyncRunTrigger.MANUAL,
+        settings.tis_api_key,
+    )
+    sync_trigger = ManualSyncTrigger(RunSyncRun(synchronizer, sync_runs, repository), sync_runs)
 
     subscribe_codes = SubscribeCodes(repository, gateway)
     list_view = SubscribedTradingItemsView()

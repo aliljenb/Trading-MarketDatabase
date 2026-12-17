@@ -9,11 +9,15 @@ from tis_client.testing import FakeStore
 from market_database.api.desktop import composition
 from market_database.api.desktop.composition import build_main_window
 from market_database.api.desktop.main_window import MainWindow
-from market_database.infrastructure.settings import Settings
-from market_database.infrastructure.sync_run.unavailable import (
-    UnavailableSyncStatusReader,
-    UnavailableSyncTrigger,
+from market_database.application.sync_run.commands import RunSyncRun
+from market_database.application.sync_run.manual_sync_trigger import ManualSyncTrigger
+from market_database.application.sync_run.sync_status_reader import RecordedSyncStatusReader
+from market_database.domain.sync_run.value_objects import SyncRunTrigger
+from market_database.infrastructure.repositories.mysql_sync_run_repository import (
+    MySqlSyncRunRepository,
 )
+from market_database.infrastructure.settings import Settings
+from market_database.infrastructure.tis.sync_lock_probe import TisSyncLockProbe
 from tests.market_database.store_fixtures import make_store
 
 SETTINGS = Settings(
@@ -69,31 +73,64 @@ def test_returns_a_window_without_touching_the_database_or_the_store(qtbot: QtBo
     assert recorder.store.calls == []  # nothing is sent to the store while building
 
 
-def test_uses_the_unavailable_sync_adapters(qtbot: QtBot, monkeypatch: pytest.MonkeyPatch) -> None:
-    built: list[str] = []
+def test_the_sync_panel_is_backed_by_the_recorded_reader_and_the_manual_trigger(
+    qtbot: QtBot, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    seen: dict[str, tuple[Any, ...]] = {}
 
-    class SpyReader(UnavailableSyncStatusReader):
-        def __init__(self) -> None:
-            built.append("reader")
+    class SpyReader(RecordedSyncStatusReader):
+        def __init__(self, *args: Any) -> None:
+            seen["reader"] = args
+            super().__init__(*args)
 
-    class SpyTrigger(UnavailableSyncTrigger):
-        def __init__(self) -> None:
-            built.append("trigger")
+    class SpyTrigger(ManualSyncTrigger):
+        def __init__(self, *args: Any) -> None:
+            seen["trigger"] = args
+            super().__init__(*args)
 
-    monkeypatch.setattr(composition, "UnavailableSyncStatusReader", SpyReader)
-    monkeypatch.setattr(composition, "UnavailableSyncTrigger", SpyTrigger)
+    monkeypatch.setattr(composition, "RecordedSyncStatusReader", SpyReader)
+    monkeypatch.setattr(composition, "ManualSyncTrigger", SpyTrigger)
     window = build(Recorder())
     qtbot.addWidget(window)
-    assert sorted(built) == ["reader", "trigger"]
+    repository, probe = seen["reader"]
+    assert isinstance(repository, MySqlSyncRunRepository)
+    assert isinstance(probe, TisSyncLockProbe)
+    run_sync_run, trigger_repository = seen["trigger"]
+    assert isinstance(run_sync_run, RunSyncRun)
+    assert isinstance(trigger_repository, MySqlSyncRunRepository)
 
 
-def test_sync_now_is_disabled_with_a_tooltip_because_the_trigger_is_unavailable(
+def test_the_manual_trigger_runs_manual_syncs_with_the_shared_store_and_sink(
+    qtbot: QtBot, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    built: list[tuple[Any, ...]] = []
+
+    class SpySynchronizer:
+        def __init__(self, *args: Any) -> None:
+            built.append(args)
+
+    monkeypatch.setattr(composition, "TisStoreSynchronizer", SpySynchronizer)
+    recorder = Recorder()
+    window = build(recorder)
+    qtbot.addWidget(window)
+    [(store, sink, subscription, trigger, api_key)] = built
+    assert store is recorder.store
+    assert isinstance(sink, MemorySink)
+    assert subscription == SETTINGS.tis_subscription
+    assert trigger is SyncRunTrigger.MANUAL
+    assert api_key == SETTINGS.tis_api_key
+    assert recorder.events.count("store_client") == 1  # one client, shared with the gateway
+    assert recorder.events.count("sink") == 1
+
+
+def test_sync_now_is_enabled_because_the_trigger_is_available(
     qtbot: QtBot, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     window = build(Recorder())
     qtbot.addWidget(window)
     monkeypatch.setattr(window._list_presenter, "load", lambda: None)  # no database here
+    monkeypatch.setattr(window._sync_presenter, "refresh", lambda: None)
     window.start()
     button = next(b for b in window.findChildren(QPushButton) if b.text() == "Sync now")
-    assert not button.isEnabled()
-    assert button.toolTip() == "Sync not configured"
+    assert button.isEnabled()
+    assert button.toolTip() != "Sync not configured"

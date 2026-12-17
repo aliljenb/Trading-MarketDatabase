@@ -31,15 +31,19 @@ only public `tis-client` API:
 - `run_forever(stop=cancel)` lets the desktop app interrupt a run.
 - The same listener counts transient failures. After **8 in a row** with
   no progress, it stops the run, which is recorded as `failed`. Without
-  this, `tis-client` retries forever.
+  this, `tis-client` retries forever. Failed verifications are counted
+  separately (see `RunWatcher`).
 
 The Sync Run record (Story 5) is written **while the lock is held**:
 
 - It is created on the engine's first state transition. A refused lock
   (`SinkLocked`) therefore never creates a record (Story 2, exit code 2).
 - It is finished on the terminal transition (`STOPPED` or `FAILED`),
-  before the lock is released. A status read can therefore never mistake
-  a run that is finishing for an abandoned one.
+  before the lock is released.
+- A finished record is final: `SyncRunRepository.save` changes only a run
+  that is still stored as `running`. A status read that saw the run just
+  before it finished, and the free lock just after, therefore can't
+  overwrite the result with "Interrupted".
 
 Two driving adapters start runs:
 
@@ -112,6 +116,7 @@ These live in `domain/sync_run/exceptions.py`.
 |-----------|-------------|
 | `SyncInProgress` (existing) | Another holder has the sync lock when a run tries to start (Stories 2 and 3). |
 | `IllegalSyncRunTransition(run_id, from_state, action)` | A finished `SyncRun` is changed again. This is a programming error. |
+| `InvalidSyncRunData(reason)` (a `ValueError`) | A value object or `SyncRun` would break one of the invariants above. |
 | `PersistenceError` (existing, `subscribed_trading_item`) | A Sync Run cannot be read or written. |
 
 ### Repository Interfaces (ports)
@@ -123,7 +128,8 @@ All ports are `typing.Protocol` classes, each in its own module under
   `PersistenceError`.
   - `add(run: SyncRun) -> None`
   - `save(run: SyncRun) -> None`: updates the state, `finished_at`,
-    `error` and counts.
+    `error` and counts, only if the stored run is still `running`
+    (one atomic statement). Otherwise it changes nothing.
   - `running() -> SyncRun | None`
   - `latest() -> SyncRun | None`: by `started_at`.
   - `latest_succeeded() -> SyncRun | None`
@@ -137,6 +143,7 @@ All ports are `typing.Protocol` classes, each in its own module under
   - Otherwise it calls `listener.started()` once, as soon as it holds the
     lock. It calls `listener.finished(outcome: SyncOutcome)` once, while
     still holding the lock, and then returns.
+  - An error raised by the listener is raised again once the lock is free.
   - `SyncRunListener` and `CancelSignal` (`is_set() -> bool`) are
     Protocols in the same module.
 - `SyncLockProbe` (`sync_lock_probe.py`): `is_held() -> bool` tells
@@ -160,7 +167,7 @@ All ports are `typing.Protocol` classes, each in its own module under
 
 | Command | Input DTO | Domain objects touched | Output |
 |--------|-----------|--------------------------|--------|
-| `RunSyncRun.execute(trigger, cancel)` (`commands.py`) | `SyncRunTrigger`, `CancelSignal` | `StoreSynchronizer`, plus a private `_RunRecorder` (the `SyncRunListener`) | `SyncRunSnapshot` of the finished run. It passes `SyncInProgress` through. If `synchronize` raises an unexpected error after `started()`, the run is failed with `"Unexpected error (<type>)"` and the error is raised again. |
+| `RunSyncRun.execute(trigger, cancel)` (`commands.py`) | `SyncRunTrigger`, `CancelSignal` | `StoreSynchronizer`, plus a private `_RunRecorder` (the `SyncRunListener`) | `SyncRunSnapshot` of the finished run. It passes `SyncInProgress` through. If `synchronize` raises an unexpected error after `started()`, the run is failed with `"Unexpected error (<type>)"` and the error is raised again. A synchroniser that returns without a result fails the run the same way. If the result can't be saved, that error is raised, so no caller reports a success that isn't recorded. Logs carry exception types only, never text or tracebacks. |
 | `_RunRecorder.started()` | none | `SyncRunRepository`, `SyncRunRetention`, `SyncRun` | Called while the lock is held. Steps: (1) a leftover `running()` record is abandoned, because this process now holds the lock, so it is `interrupt(now)`ed and saved; (2) `delete_started_before(cutoff, kept(latest, latest_succeeded))`; (3) `SyncRun.start(SyncRunId.new(), trigger, now)` and `add`. |
 | `_RunRecorder.finished(outcome)` | `SyncOutcome` | `SyncRun`, `VerificationResult`, `SubscribedTradingItemRepository` | Called while the lock is held. `COMPLETED` with a clean result → `succeed(now, counts)`. `COMPLETED` with unrepaired drift → `fail(now, result.failure_message(code_of), counts)`. `code_of` uses the internal list and falls back to the Trading Item ID. `FAILED` → `fail(now, outcome.error)`. `INTERRUPTED` → `interrupt(now)`. Then `save`. |
 | `ManualSyncTrigger` (`manual_sync_trigger.py`) | implements `SyncTrigger` | `RunSyncRun`, `SyncRunRepository` | See the subsection below the table. |
@@ -198,6 +205,8 @@ The same holds for `ManualSyncTrigger`.
 No new DTOs. The ports return the existing `SyncRunSnapshot`, and the
 `subscription` feature's `SyncStatusDto` and `GetSyncStatus` stay as they
 are. The CLI only needs the snapshot's state and error.
+`application/sync_run/enums.py` re-exports `SyncRunState` and
+`SyncRunTrigger`, so that `api/` never imports `domain/`.
 
 ## Infrastructure
 
@@ -237,11 +246,11 @@ are. The CLI only needs the snapshot's state and error.
 
 | Adapter | Implements | Notes |
 |---------|-----------|-------|
-| `MySqlSyncRunRepository` (`infrastructure/repositories/mysql_sync_run_repository.py`) | `SyncRunRepository` | Runs plain SQL over the existing `ConnectionFactory`. `latest()` and `latest_succeeded()` use `ORDER BY started_at DESC LIMIT 1`. `delete_started_before` runs `DELETE … WHERE started_at < %s AND id NOT IN (…)`. PyMySQL errors become `PersistenceError`. |
+| `MySqlSyncRunRepository` (`infrastructure/repositories/mysql_sync_run_repository.py`) | `SyncRunRepository` | Runs plain SQL over the existing `ConnectionFactory`. `latest()` and `latest_succeeded()` use `ORDER BY started_at DESC LIMIT 1`. `delete_started_before` runs `DELETE … WHERE started_at < %s AND id NOT IN (…)`. `save` updates `WHERE id = %s AND state = 'running'`. PyMySQL errors become `PersistenceError`. |
 | `TisStoreSynchronizer` (`infrastructure/tis/store_synchronizer.py`) | `StoreSynchronizer` | See the subsection below the table. |
 | `RunWatcher` (`infrastructure/tis/run_watcher.py`) | (used by `TisStoreSynchronizer`) | See the subsection below the table. |
 | `SyncFailureMessages` (`infrastructure/tis/sync_failure_messages.py`) | (used by `RunWatcher`) | See the subsection below the table. |
-| `TisSyncLockProbe` (`infrastructure/tis/sync_lock_probe.py`) | `SyncLockProbe` | `sink.acquire_lock(owner="market-database-probe")`, then release it at once, gives `False`. `SinkLocked` gives `True`. The probe writes the visibility-only `lock_owner` and heartbeat columns of the sink's `sync_state`. `TisSyncExclusion` already does the same. |
+| `TisSyncLockProbe` (`infrastructure/tis/sync_lock_probe.py`) | `SyncLockProbe` | `sink.acquire_lock(owner="market-database-probe")`, then release it at once, gives `False`. `SinkLocked` gives `True`; any other `SinkError` becomes `PersistenceError`. The probe writes the visibility-only `lock_owner` and heartbeat columns of the sink's `sync_state`. `TisSyncExclusion` already does the same. |
 | `TisSyncExclusion` (existing, `subscription`) | `SyncExclusion` | Unchanged; it uses the same lock. |
 | `UnavailableSyncStatusReader` (existing) | `SyncStatusReader` | It gains `latest_succeeded() -> None`. After this feature, it is only used by `local-market-data` tests. |
 
@@ -274,7 +283,9 @@ It turns engine state transitions into calls on the listener and on the
 engine. It is called on the engine thread, inside the lock.
 
 - **First transition:** calls `listener.started()`.
-- **Entering `RECONCILING`:** marks that verification has started.
+- **Entering `RECONCILING`:** marks that verification has started. If it
+  then moves to `BACKOFF`, the mark is cleared: `tis-client` resumes
+  through catch-up, and verification has to run again.
 - **`IN_SYNC` after verification has started:** calls `engine.stop()`.
   This covers both a finished reconcile and a finished rebuild.
 - **Transient failures:** each transition to `BACKOFF`, except a
@@ -282,6 +293,10 @@ engine. It is called on the engine thread, inside the lock.
   Any `*_applied` or `*_merged`, `reconciled` or `IN_SYNC` transition
   records progress. When the streak is exhausted, it calls `engine.stop()`
   and remembers the reason "gave up".
+  Verifications that fail are also counted on a second streak that
+  progress elsewhere doesn't reset. Every retry of a verification first
+  catches up successfully, which resets the first streak, so without the
+  second one a verification that always fails would never end.
 - **`STOPPED`:**
   - If the run gave up, the outcome is `FAILED` with the readable
     `last_error`, prefixed "Gave up after 8 failed attempts:".
@@ -292,9 +307,14 @@ engine. It is called on the engine thread, inside the lock.
     - `failed` entries are grouped by item into `UnrepairedDrift`
       (`period=None` means corporate actions)
     - `rebuilt` is true if a `RESYNC_REQUIRED` was followed by a rebuild
+  - If the last report is `RESYNC_REQUIRED` but no rebuild followed, or
+    there is no report, the outcome is `FAILED`, never `COMPLETED`.
 - **`FAILED`:** the outcome is `FAILED` with the readable `last_error`.
 
-The watcher then calls `listener.finished(outcome)`.
+The watcher then calls `listener.finished(outcome)`. `tis-client` swallows
+errors raised in a state listener, so the watcher keeps an error from
+`started()` or `finished()`, and `TisStoreSynchronizer` raises it after
+`run_forever` returns.
 
 #### `SyncFailureMessages`
 
@@ -335,17 +355,20 @@ There is no HTTP API. The driving adapters are:
     1. `Settings.from_env()`: `MissingSetting` → one stderr line naming
        the setting, exit `1`.
     2. Composition (`api/cli/composition.py`) and `ensure_schema`.
-    3. One `INFO` log line "Sync Run started (trigger=cron)".
-    4. `RunSyncRun.execute(CRON, never_cancelled)`.
+    3. `RunSyncRun.execute(CRON, never_cancelled, on_started)`.
+    4. `on_started` writes one `INFO` log line "Sync Run started
+       (trigger=cron)", once the run holds the lock and has its record.
+       A skipped run therefore writes only its own line.
     5. One log line "Sync Run succeeded" or "Sync Run failed: <error>".
-  - Exit codes: `0` succeeded, `1` failed. `SyncInProgress` gives one log
+  - Exit codes: `0` succeeded, `1` failed or the result couldn't be
+    saved. `SyncInProgress` gives one log
     line "Sync Run skipped: another sync holds the lock" and exit `2`,
     with no run record. Any other exception gives exit `1`, and its log
     line carries the exception type only.
   - **Logging:** the CLI configures its own `market_database.sync` logger
     with a stderr handler. It adds a `NullHandler` with
-    `propagate=False` to the `tis_client` logger, so `tis-client`'s own
-    lines don't break the "one line at start, one at end" rule.
+    `propagate=False` to the `tis_client` and `market_database` loggers,
+    so no other lines break the "one line at start, one at end" rule.
   - **README:** gets example crontab and launchd entries (Story 2).
 - **Desktop** (existing `api/desktop/composition.py`, `subscription`):
   this feature's tasks change one thing there. The composition wires
@@ -395,6 +418,7 @@ None new.
 | `RunWatcher` | Interprets the engine's state transitions for one Sync Run. |
 | `SyncFailureMessages` | Turns `tis-client` errors into readable messages. |
 | `TisSyncLockProbe` | Probes the `tis-client` sink lock. |
+| `application/sync_run/enums.py` | Re-exports the Sync Run enums for the entrypoints. |
 | `api/cli/sync.py` | Runs one cron Sync Run as a process with an exit code. |
 | `api/cli/composition.py` | Wires adapters into `RunSyncRun` for the CLI. |
 

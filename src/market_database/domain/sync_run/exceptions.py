@@ -21,3 +21,21 @@ class InvalidSyncRunSnapshot(ValueError):
     def __init__(self, reason: str) -> None:
         self.reason = reason
         super().__init__(f"Invalid sync run snapshot: {reason}")
+
+
+class IllegalSyncRunTransition(Exception):
+    """A finished Sync Run was changed again. This is a programming error."""
+
+    def __init__(self, run_id: str, from_state: str, action: str) -> None:
+        self.run_id = run_id
+        self.from_state = from_state
+        self.action = action
+        super().__init__(f"Cannot {action} Sync Run {run_id}: it is already {from_state}")
+
+
+class InvalidSyncRunData(ValueError):
+    """A Sync Run value object or entity would break one of its invariants."""
+
+    def __init__(self, reason: str) -> None:
+        self.reason = reason
+        super().__init__(f"Invalid Sync Run data: {reason}")

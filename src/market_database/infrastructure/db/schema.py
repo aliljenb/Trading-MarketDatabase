@@ -13,6 +13,21 @@ CREATE TABLE IF NOT EXISTS subscribed_trading_items (
 ) ENGINE=InnoDB
 """
 
+SYNC_RUNS_DDL = """
+CREATE TABLE IF NOT EXISTS sync_runs (
+    id                     CHAR(32)     NOT NULL PRIMARY KEY,
+    trigger_kind           VARCHAR(8)   NOT NULL,
+    state                  VARCHAR(10)  NOT NULL,
+    started_at             DATETIME(6)  NOT NULL,
+    finished_at            DATETIME(6)  NULL,
+    error                  TEXT         NULL,
+    trading_items_checked  INT          NULL,
+    months_repaired        INT          NULL,
+    KEY ix_sync_runs_started (started_at),
+    KEY ix_sync_runs_state_started (state, started_at)
+) ENGINE=InnoDB
+"""
+
 
 def ensure_schema(factory: ConnectionFactory) -> None:
     """Create the missing tables. Safe to run any number of times."""
@@ -21,6 +36,7 @@ def ensure_schema(factory: ConnectionFactory) -> None:
         try:
             with connection.cursor() as cursor:
                 cursor.execute(SUBSCRIBED_TRADING_ITEMS_DDL)
+                cursor.execute(SYNC_RUNS_DDL)
             connection.commit()
         finally:
             connection.close()

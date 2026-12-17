@@ -1,8 +1,10 @@
 """In-memory implementations of the domain ports, for tests (design § Testing Strategy)."""
 
+import threading
 from collections import defaultdict
 from collections.abc import Iterable, Iterator
 from contextlib import contextmanager
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from market_database.domain.subscribed_trading_item.entities import SubscribedTradingItem
@@ -10,8 +12,17 @@ from market_database.domain.subscribed_trading_item.value_objects import (
     EodhdCode,
     TradingItemId,
 )
+from market_database.domain.sync_run.entities import SyncRun
 from market_database.domain.sync_run.exceptions import SyncInProgress
-from market_database.domain.sync_run.value_objects import SyncRunSnapshot
+from market_database.domain.sync_run.store_synchronizer import CancelSignal, SyncRunListener
+from market_database.domain.sync_run.sync_outcome import OutcomeKind, SyncOutcome
+from market_database.domain.sync_run.value_objects import (
+    SyncRunId,
+    SyncRunSnapshot,
+    SyncRunState,
+    VerificationCounts,
+    VerificationResult,
+)
 
 
 class _Recorder:
@@ -141,3 +152,136 @@ class InMemorySyncTrigger(_Recorder):
     def shutdown(self, timeout: float) -> None:
         self._enter("shutdown", timeout)
         self.running = False
+
+
+def _copy(run: SyncRun) -> SyncRun:
+    """A stored run is a copy, as a database row would be."""
+    return SyncRun.restore(
+        run.id, run.trigger, run.state, run.started_at, run.finished_at, run.error, run.counts
+    )
+
+
+class InMemorySyncRunRepository(_Recorder):
+    def __init__(self, journal: list[str] | None = None) -> None:
+        super().__init__("sync_runs", journal)
+        self._runs: dict[SyncRunId, SyncRun] = {}
+
+    def add(self, run: SyncRun) -> None:
+        self._enter("add", run)
+        self._runs[run.id] = _copy(run)
+
+    def save(self, run: SyncRun) -> None:
+        self._enter("save", run)
+        stored = self._runs.get(run.id)
+        if stored is not None and stored.state is SyncRunState.RUNNING:
+            self._runs[run.id] = _copy(run)
+
+    def running(self) -> SyncRun | None:
+        self._enter("running")
+        running = [r for r in self._runs.values() if r.state is SyncRunState.RUNNING]
+        return _copy(max(running, key=lambda r: r.started_at)) if running else None
+
+    def latest(self) -> SyncRun | None:
+        self._enter("latest")
+        runs = list(self._runs.values())
+        return _copy(max(runs, key=lambda r: r.started_at)) if runs else None
+
+    def latest_succeeded(self) -> SyncRun | None:
+        self._enter("latest_succeeded")
+        runs = [r for r in self._runs.values() if r.state is SyncRunState.SUCCEEDED]
+        return _copy(max(runs, key=lambda r: r.started_at)) if runs else None
+
+    def delete_started_before(self, cutoff: datetime, keep: frozenset[SyncRunId]) -> int:
+        self._enter("delete_started_before", cutoff, keep)
+        doomed = [i for i, r in self._runs.items() if r.started_at < cutoff and i not in keep]
+        for run_id in doomed:
+            del self._runs[run_id]
+        return len(doomed)
+
+    def all_runs(self) -> list[SyncRun]:
+        """Test helper: every stored run, oldest first."""
+        return sorted((_copy(r) for r in self._runs.values()), key=lambda r: r.started_at)
+
+
+class InMemorySyncLockProbe(_Recorder):
+    def __init__(self, held: bool = False, journal: list[str] | None = None) -> None:
+        super().__init__("probe", journal)
+        self.held = held
+
+    def is_held(self) -> bool:
+        self._enter("is_held")
+        return self.held
+
+
+class InMemoryStoreSynchronizer(_Recorder):
+    """A scripted `StoreSynchronizer`.
+
+    By default it calls `started()` then `finished(outcome)`. The keyword arguments script
+    the other behaviours of design § `StoreSynchronizer`.
+    """
+
+    WAIT_LIMIT = 5.0
+
+    def __init__(
+        self,
+        outcome: SyncOutcome | None = None,
+        *,
+        locked: bool = False,
+        error_before_started: Exception | None = None,
+        error_after_started: Exception | None = None,
+        block_until_cancelled: bool = False,
+        ignore_cancel: bool = False,
+        journal: list[str] | None = None,
+    ) -> None:
+        super().__init__("synchronizer", journal)
+        self.outcome = outcome or SyncOutcome(
+            OutcomeKind.COMPLETED, verification=VerificationResult(VerificationCounts(0, 0))
+        )
+        self.locked = locked
+        self.error_before_started = error_before_started
+        self.error_after_started = error_after_started
+        self.block_until_cancelled = block_until_cancelled
+        self.ignore_cancel = ignore_cancel
+        self.started = threading.Event()
+        """Set once `listener.started()` has returned."""
+        self.release = threading.Event()
+        """Lets an `ignore_cancel` run finish."""
+
+    def synchronize(self, listener: SyncRunListener, cancel: CancelSignal) -> None:
+        self._enter("synchronize")
+        if self.locked:
+            raise SyncInProgress
+        if self.error_before_started is not None:
+            raise self.error_before_started
+        listener.started()
+        self.started.set()
+        if self.error_after_started is not None:
+            raise self.error_after_started
+        if self.block_until_cancelled:
+            self._wait_for(cancel.is_set)
+            listener.finished(SyncOutcome(OutcomeKind.INTERRUPTED))
+            return
+        if self.ignore_cancel:
+            self._wait_for(self.release.is_set)
+        listener.finished(self.outcome)
+
+    def _wait_for(self, condition: Any) -> None:
+        deadline = threading.Event()
+        waited = 0.0
+        while not condition() and waited < self.WAIT_LIMIT:
+            deadline.wait(0.005)
+            waited += 0.005
+
+
+class FakeSyncClock:
+    """A `tis_client` `SyncClock` with virtual time: `wait` advances it instead of sleeping."""
+
+    def __init__(self, start: datetime | None = None) -> None:
+        self._now = start or datetime(2026, 12, 17, 10, tzinfo=UTC)
+
+    def now(self) -> datetime:
+        return self._now
+
+    def wait(self, wake: threading.Event, seconds: float) -> bool:
+        self._now += timedelta(seconds=seconds)
+        return wake.is_set()
