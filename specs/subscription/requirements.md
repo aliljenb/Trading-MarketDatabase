@@ -4,7 +4,7 @@
 
 - [x] Draft
 - [x] In Review
-- [x] Approved
+- [x] Approved (amended 2026-12-17: requesting codes that are not onboarded, Stories 2 and 3; file limit 500; progress bars, Stories 2, 3 and 6; re-approved 2026-12-17)
 
 ## Introduction
 
@@ -35,6 +35,12 @@ feature only shows its status and lets the trader start it.
 - **Known code**: a well-formed code that a read-only `tis-client` lookup
   confirms exists in the `TradingItemStore`. The lookup never changes any
   subscription.
+- **Onboardable code**: a well-formed code that is not a known code, but that
+  the `TradingItemStore` accepts when asked to onboard it: its Symbols
+  contain the code, on an exchange and of an asset type it supports.
+- **Request**: ask the `TradingItemStore`, via `tis-client`, to onboard a
+  code. The store registers the trading item at once, which makes the code
+  known, and loads its price data in the background.
 - **Internal list**: the set of EODHD codes stored in the Market Database's
   MySQL table. Each code appears at most once.
 
@@ -78,33 +84,49 @@ feature only shows its status and lets the trader start it.
       and end up as "Rejected – malformed".
 - [ ] A file that is not readable as UTF-8 text, or contains no non-blank
       lines, is rejected with an error message and nothing is changed.
-- [ ] A file with more than 2,000 distinct codes (after normalisation and
+- [ ] A file with more than 500 distinct codes (after normalisation and
       de-duplication, counting every distinct non-blank line) is rejected
       before any code is processed, with an error message stating the
       limit; nothing is changed.
+- [ ] Each well-formed code in the file that is not in the internal list, and
+      that the `TradingItemStore` lookup answers does not exist, is requested
+      from the `TradingItemStore`, as for a manual add (Story 3). The app
+      does not wait for the `TradingItemStore` to load the price data.
 - [ ] Each distinct code in the file ends up in exactly one outcome
       category, shown to the trader in a summary after submission:
   - **Added** — new, known, and successfully subscribed (see Story 4);
+  - **Requested** — new, onboardable, and successfully requested and
+    subscribed (see Story 4). The summary says that the price data of these
+    codes arrives with a later sync;
   - **Already present** — already in the internal list; nothing done;
   - **Rejected – malformed** — not a well-formed code (a header line such
     as `code` lands here);
   - **Rejected – unknown** — well-formed, and the `TradingItemStore`
-    lookup answered that the code does not exist;
+    refused the request because the code is not in its Symbols;
+  - **Rejected – unsupported** — well-formed, and the `TradingItemStore`
+    refused the request because it does not support the code's exchange or
+    asset type;
   - **Failed** — any `TradingItemStore` or Market Database error while
-    looking up, subscribing or storing the code (including the
-    `TradingItemStore` being unreachable or timing out). A failed code is
+    looking up, requesting, subscribing or storing the code (including the
+    `TradingItemStore` being unreachable or timing out, or the API key not
+    being allowed to request trading items; the summary names that last
+    cause). A failed code is
     not in the internal list and can be resubmitted.
-- [ ] While the file is processed, the desktop app shows progress as
-      "_n_ of _N_ codes processed", updated at least every 2 seconds, and
-      the rest of the app stays usable.
+- [ ] While the file is processed, the desktop app shows a progress bar that
+      fills from 0 to 100 % as codes are processed, with the text
+      "_n_ of _N_ codes processed". Both are updated at least every
+      2 seconds, also while codes are being requested, and the rest of the
+      app stays usable. The bar is hidden when processing has ended.
 - [ ] If the desktop app is closed while a file is being processed,
-      processing stops: codes already "Added" stay added (and subscribed in
-      the `TradingItemStore`), and unprocessed codes are not added.
+      processing stops: codes already "Added" or "Requested" stay added (and
+      subscribed in the `TradingItemStore`), and unprocessed codes are not
+      added.
       Resubmitting the same file then processes only the remaining codes
       (the others are reported "Already present").
 - [ ] The summary shows the count per category and lists the codes in
       every category except "Already present", which shows a count only.
-- [ ] Only codes in the **Added** category are written to the internal list;
+- [ ] Only codes in the **Added** and **Requested** categories are written to
+      the internal list;
       rejected and failed codes are not.
 - [ ] Submitting a file never deletes or alters any code already in the
       internal list, including codes not present in the file.
@@ -127,8 +149,28 @@ feature only shows its status and lets the trader start it.
 - [ ] A code that is not well-formed is rejected with an error message
       naming the code, without calling the `TradingItemStore`.
 - [ ] A well-formed code that the `TradingItemStore` lookup answers does
-      not exist is rejected with an error message naming the code; neither
-      the internal list nor the `TradingItemStore` subscription is changed.
+      not exist is requested from the `TradingItemStore`, without asking the
+      trader to confirm.
+- [ ] If the request is accepted (an onboardable code), the code is
+      subscribed per Story 4 and appears in the list without a manual
+      refresh. The message names the code and says that it was requested and
+      that its price data arrives with a later sync. The app does not wait
+      for the `TradingItemStore` to load the price data.
+- [ ] If the `TradingItemStore` refuses the request because the code is not
+      in its Symbols, or its exchange or asset type is not supported, the
+      app shows an error message naming the code and which of these reasons
+      applies; neither the internal list nor the `TradingItemStore`
+      subscription is changed.
+- [ ] If the `TradingItemStore` refuses the request because the API key may
+      not request trading items, the error message names the code and says
+      so; nothing is changed.
+- [ ] If the request fails in any other way, the app shows an error message
+      naming the code, and the code is not in the internal list. Adding the
+      code again completes the add, also when the `TradingItemStore` had
+      already onboarded it.
+- [ ] From submitting a well-formed code until its result is shown, the app
+      shows a busy indicator (a progress bar without a percentage), and the
+      rest of the app stays usable.
 - [ ] If the lookup fails (the `TradingItemStore` is unreachable, times out
       or returns an error), the app shows an error message naming the code
       and saying it could not be checked; nothing is changed.
@@ -227,6 +269,10 @@ feature only shows its status and lets the trader start it.
       when the `TradingItemStore` is unreachable.
 - [ ] While a run is `running`, the status refreshes automatically (at
       least every 10 seconds) until it finishes, without a manual refresh.
+- [ ] While a run is `running`, whether started manually or by cron, the app
+      shows a busy indicator (a progress bar without a percentage) and the
+      time elapsed since the run started, updated at least every 2 seconds.
+      Both are hidden when the app shows the run as finished.
 
 #### Story 7: Trigger a sync manually
 
@@ -247,6 +293,9 @@ feature only shows its status and lets the trader start it.
 
 ## Out of scope
 
+- Showing the progress of the `TradingItemStore`'s loading of price data for
+  a requested code, which continues in the store after the request.
+- Showing a percentage or time remaining for a sync run.
 - How a sync run transfers price data (diffs, scheduling the cron bot) —
   covered by `store-sync-integration`. This feature depends on that feature
   recording sync-run state, start/end time, trigger and error message.
