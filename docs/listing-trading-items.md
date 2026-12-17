@@ -11,7 +11,7 @@ import sys
 from tis_client.sinks import SinkError
 from tis_client.sinks.mysql import MySqlSink
 
-MARKET_DB_MYSQL_URL = 'mysql+pymysql://market_database:market_database@localhost:3306/market_database'
+MARKET_DB_MYSQL_URL = 'mysql+pymysql://user:password@localhost:3306/market_database'
 TIS_SINK_TABLE_PREFIX = "tis_"
 
 def list_trading_items():
