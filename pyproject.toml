@@ -6,6 +6,24 @@ version = "0.1.0"
 dev = ["pytest"]
 
 [tool.pytest.ini_options]
+pythonpath = ["src"]
+testpaths = ["tests"]
 markers = [
     "smoke: marks a test as a smoke test",
+    "integration: needs MARKET_DB_TEST_MYSQL_URL",
 ]
+
+[tool.ruff]
+extend-exclude = ["specs", "docs"]
+line-length = 100
+target-version = "py312"
+
+[tool.mypy]
+python_version = "3.12"
+strict = true
+mypy_path = "src"
+packages = ["market_database", "tests"]
+
+[[tool.mypy.overrides]]
+module = ["pymysql", "pymysql.*"]
+ignore_missing_imports = true

@@ -61,7 +61,7 @@ ports, so this respects the dependency direction.
 
 ## Project setup
 
-- [ ] **S1** `requirements.txt` and `requirements-dev.txt` (new, repo root)
+- [x] **S1** `requirements.txt` and `requirements-dev.txt` (new, repo root)
       — `requirements.txt`: `tis-client[http,mysql]>=0.18,<0.19` and
       `PySide6`. `requirements-dev.txt`: `-r requirements.txt`, `pytest`,
       `pytest-cov`, `pytest-qt`, `ruff`, `mypy`. Per `tech.md` (pip +
@@ -70,7 +70,7 @@ ports, so this respects the dependency direction.
       `specs/store-sync-integration/design.md` § Open Questions.
       **Test:** `pip install -r requirements-dev.txt` succeeds in a clean
       venv, and `python -c "import tis_client, PySide6, pytestqt"` exits 0.
-- [ ] **S2** `pyproject.toml` — extend `[tool.pytest.ini_options]` with
+- [x] **S2** `pyproject.toml` — extend `[tool.pytest.ini_options]` with
       `pythonpath = ["src"]`, `testpaths = ["tests"]` and the marker
       `integration: needs MARKET_DB_TEST_MYSQL_URL`. Add `[tool.ruff]`
       (`line-length = 100`, `target-version = "py312"`) and `[tool.mypy]`
@@ -78,7 +78,7 @@ ports, so this respects the dependency direction.
       `packages = ["market_database"]`). Per `tech.md` (ruff, mypy,
       pytest). **Test:** `pytest --collect-only`, `ruff check .` and `mypy`
       all exit 0 on the current package stubs.
-- [ ] **S3** `.claude/rules/tech.md` — change the `tis-client` row to
+- [x] **S3** `.claude/rules/tech.md` — change the `tis-client` row to
       `≥ 0.18.0, < 0.19`, and add a Decision-log row for the pin (reason:
       the sync driver and the sink schema version 4 query depend on 0.18
       behaviour; see `store-sync-integration` design). Remove the stray
@@ -86,7 +86,7 @@ ports, so this respects the dependency direction.
       (PySide6 is the decided toolkit, Decision log 2026-12-15).
       **Test:** the table renders with only the `tis-client` and `PySide6`
       rows (read it back).
-- [ ] **S4** `tests/market_database/conftest.py` — fixtures
+- [x] **S4** `tests/market_database/conftest.py` — fixtures
       `mysql_url` (returns `MARKET_DB_TEST_MYSQL_URL`, or
       `pytest.skip`s when unset), `table_prefix` (returns `"tist_"`) and
       `clean_database(mysql_url, table_prefix)`. The last one drops, before
@@ -101,126 +101,126 @@ ports, so this respects the dependency direction.
 All files are under `src/domain/subscribed_trading_item/` unless noted.
 They import only the standard library and other domain modules.
 
-- [ ] **D1** `exceptions.py` — implement `MalformedEodhdCode(raw)`,
+- [x] **D1** `exceptions.py` — implement `MalformedEodhdCode(raw)`,
       `UnreadableTradingItemsFile`, `EmptyTradingItemsFile`,
       `TooManyCodes(count, limit)`, `UnknownEodhdCode(code)`,
       `TradingItemStoreError(cause)` and `PersistenceError(cause)` per
       design § Domain Exceptions (Stories 2, 3, 4, 5).
-- [ ] **D1t** `tests/domain/subscribed_trading_item/test_exceptions.py` —
+- [x] **D1t** `tests/domain/subscribed_trading_item/test_exceptions.py` —
       each exception keeps its arguments as attributes and has a message
       naming them (code, count and limit).
-- [ ] **D2** `value_objects.py` — implement `EodhdCode` (frozen,
+- [x] **D2** `value_objects.py` — implement `EodhdCode` (frozen,
       ordered by `value`; `EodhdCode.parse(raw)` trims, uppercases, then
       requires `^[A-Z0-9_-]+\.[A-Z]+$`, else raises `MalformedEodhdCode`)
       per design § Value Objects (Stories 1, 3).
-- [ ] **D2t** `tests/domain/subscribed_trading_item/test_value_objects.py`
+- [x] **D2t** `tests/domain/subscribed_trading_item/test_value_objects.py`
       — `EodhdCode`: normalisation (`" aapl.us "` → `AAPL.US`), the
       well-formed examples `AAPL.US` and `VOLV-B.ST`, malformed cases
       (empty, no dot, two dots, a digit in the exchange part, spaces
       inside), ordering and hashing.
-- [ ] **D3** `value_objects.py` — add `TradingItemId` (frozen; non-empty
+- [x] **D3** `value_objects.py` — add `TradingItemId` (frozen; non-empty
       and starting with `itm_`, else `ValueError` subclass declared in
       `exceptions.py` as `MalformedTradingItemId`) per design § Value
       Objects. Add `MalformedTradingItemId` to `exceptions.py` in this
       task.
-- [ ] **D3t** same test file as D2t — valid ids, empty id, wrong prefix.
-- [ ] **D4** `entities.py` — implement `SubscribedTradingItem`
+- [x] **D3t** same test file as D2t — valid ids, empty id, wrong prefix.
+- [x] **D4** `entities.py` — implement `SubscribedTradingItem`
       (`code`, `trading_item_id`, `added_at`; classmethod
       `subscribed(code, trading_item_id, at)`; `at` must be tz-aware UTC;
       `__eq__` and `__hash__` on `code` only) per design § Entities
       (Stories 1, 4).
-- [ ] **D4t** `tests/domain/subscribed_trading_item/test_entities.py` —
+- [x] **D4t** `tests/domain/subscribed_trading_item/test_entities.py` —
       equal by code regardless of id or time, a naive datetime is
       rejected, usable in a set.
-- [ ] **D5** `trading_items_file.py` — implement `TradingItemsFile`
+- [x] **D5** `trading_items_file.py` — implement `TradingItemsFile`
       (`codes`, `malformed`, `MAX_CODES = 2_000`, `parse(content: bytes)`)
       with the exact parse order in design § Value Objects: UTF-8 decode
       (`UnreadableTradingItemsFile`), strip BOM, split `\r\n` and `\n`,
       strip one pair of `"`, normalise and drop blanks
       (`EmptyTradingItemsFile`), de-duplicate (`TooManyCodes` above 2,000
       distinct lines), split into well-formed and malformed (Story 2).
-- [ ] **D5t** `tests/domain/subscribed_trading_item/test_trading_items_file.py`
+- [x] **D5t** `tests/domain/subscribed_trading_item/test_trading_items_file.py`
       — BOM, quoted lines, CRLF, blank lines, duplicates, header line,
       multi-column line (malformed), non-UTF-8, empty file, whitespace-only
       file, and exactly 2,000 vs 2,001 distinct lines.
-- [ ] **D6** `import_outcome.py` — implement `ImportOutcome` enum
+- [x] **D6** `import_outcome.py` — implement `ImportOutcome` enum
       (`ADDED`, `ALREADY_PRESENT`, `REJECTED_MALFORMED`,
       `REJECTED_UNKNOWN`, `FAILED`) per design § Value Objects (Story 2).
-- [ ] **D6t** `tests/domain/subscribed_trading_item/test_import_outcome.py`
+- [x] **D6t** `tests/domain/subscribed_trading_item/test_import_outcome.py`
       — exactly those five members.
-- [ ] **D7** `import_summary.py` — implement `ImportSummary`
+- [x] **D7** `import_summary.py` — implement `ImportSummary`
       (`outcomes: Mapping[str, ImportOutcome]`, `merge(other)` refusing
       overlapping keys, `count(outcome)`, `codes(outcome)` sorted) per
       design § Value Objects (Story 2).
-- [ ] **D7t** `tests/domain/subscribed_trading_item/test_import_summary.py`
+- [x] **D7t** `tests/domain/subscribed_trading_item/test_import_summary.py`
       — merge of disjoint summaries, overlapping keys refused, counts,
       sorted code lists, immutability.
-- [ ] **D8** `repository.py` — define the `SubscribedTradingItemRepository`
+- [x] **D8** `repository.py` — define the `SubscribedTradingItemRepository`
       protocol (`list_all`, `get`, `present`, `add`, `remove`; `add` is
       idempotent and `remove` is a no-op for an absent code; all raise
       `PersistenceError`) per design § Repository Interfaces.
-- [ ] **D8t** `tests/domain/subscribed_trading_item/repository_contract.py`
+- [x] **D8t** `tests/domain/subscribed_trading_item/repository_contract.py`
       — a reusable contract class `SubscribedTradingItemRepositoryContract`
       (abstract fixture `repository`): `list_all` sorted by code and each
       code once, `add` twice leaves one row, `remove` of an absent code is
       fine, `get` returns `None` for an absent code, `present` returns only
       existing codes. It is run against the in-memory fake (F1t) and the
       MySQL adapter (I6t).
-- [ ] **D9** `trading_item_store_gateway.py` — define the
+- [x] **D9** `trading_item_store_gateway.py` — define the
       `TradingItemStoreGateway` protocol (`resolve`, `subscribe`,
       `unsubscribe`; `subscribe` and `unsubscribe` are idempotent; all
       raise `TradingItemStoreError`) and the frozen dataclass
       `Resolution(resolved: Mapping[EodhdCode, TradingItemId],
       unknown: frozenset[EodhdCode])` per design § Repository Interfaces.
-- [ ] **D9t** `tests/domain/subscribed_trading_item/test_trading_item_store_gateway.py`
+- [x] **D9t** `tests/domain/subscribed_trading_item/test_trading_item_store_gateway.py`
       — `Resolution` is frozen and compares by value. (Protocol behaviour
       is covered by I1t.)
-- [ ] **D10** `price_data_store.py` — define the `PriceDataStore` protocol
+- [x] **D10** `price_data_store.py` — define the `PriceDataStore` protocol
       (`purge(trading_item_id: TradingItemId) -> None`, raises
       `PersistenceError`) per design § Repository Interfaces (Story 5).
 - [ ] **D10t** Covered by F1t (the in-memory fake must satisfy the
       protocol under `mypy`) and I7t (the real adapter).
-- [ ] **D11** `src/domain/sync_run/value_objects.py` — implement
+- [x] **D11** `src/domain/sync_run/value_objects.py` — implement
       `SyncRunState` (`RUNNING`, `SUCCEEDED`, `FAILED`),
       `SyncRunTrigger` (`MANUAL`, `CRON`) and `SyncRunSnapshot` (`state`,
       `trigger`, `started_at`, `finished_at`, `error`; `finished_at` is
       `None` exactly when `RUNNING`; `error` only when `FAILED`;
       datetimes tz-aware UTC) per design § Value Objects (Story 6).
-- [ ] **D11t** `tests/domain/sync_run/test_value_objects.py` — every valid
+- [x] **D11t** `tests/domain/sync_run/test_value_objects.py` — every valid
       combination, `finished_at` set on a running run rejected, `error` on a
       succeeded run rejected, naive datetimes rejected.
-- [ ] **D12** `src/domain/sync_run/exceptions.py` — implement
+- [x] **D12** `src/domain/sync_run/exceptions.py` — implement
       `SyncInProgress` and `SyncNotConfigured` (clarification 1) per
       design § Domain Exceptions (Stories 5, 7).
-- [ ] **D12t** `tests/domain/sync_run/test_exceptions.py` — both are
+- [x] **D12t** `tests/domain/sync_run/test_exceptions.py` — both are
       distinct exception types with readable messages.
-- [ ] **D13** `src/domain/sync_run/sync_exclusion.py` — define the
+- [x] **D13** `src/domain/sync_run/sync_exclusion.py` — define the
       `SyncExclusion` protocol (`hold() -> AbstractContextManager[None]`;
       raises `SyncInProgress` when already taken) per design §
       Repository Interfaces (Story 5).
 - [ ] **D13t** Covered by F1t and I8t.
-- [ ] **D14** `src/domain/sync_run/sync_status_reader.py` — define the
+- [x] **D14** `src/domain/sync_run/sync_status_reader.py` — define the
       `SyncStatusReader` protocol (`latest()` and `latest_succeeded()`,
       both `-> SyncRunSnapshot | None`) per design § Repository
       Interfaces (Story 6).
-- [ ] **D14t** Covered by F1t and I9t.
-- [ ] **D15** `src/domain/sync_run/sync_trigger.py` — define the
+- [x] **D14t** Covered by F1t and I9t.
+- [x] **D15** `src/domain/sync_run/sync_trigger.py` — define the
       `SyncTrigger` protocol (read-only `available: bool`,
       `start_manual() -> None` raising `SyncInProgress`,
       `shutdown(timeout: float) -> None`) per design § Repository
       Interfaces (Story 7).
-- [ ] **D15t** Covered by F1t and I9t.
+- [x] **D15t** Covered by F1t and I9t.
 
 ## Test fakes
 
-- [ ] **F1** `tests/fakes.py` — in-memory implementations:
+- [x] **F1** `tests/fakes.py` — in-memory implementations:
       `InMemorySubscribedTradingItemRepository`, `InMemoryPriceDataStore`,
       `InMemorySyncExclusion`, `InMemorySyncStatusReader` and
       `InMemorySyncTrigger`. Each records its calls and has
       `fail_next(exception, method=None)` to inject a failure. The
       exclusion fake can be pre-held to raise `SyncInProgress`. Per design
       § Testing Strategy (Application).
-- [ ] **F1t** `tests/test_fakes.py` — each fake satisfies its protocol
+- [x] **F1t** `tests/test_fakes.py` — each fake satisfies its protocol
       (assigned to a protocol-typed variable, checked by `mypy`), failure
       injection works once and then clears, and
       `InMemorySubscribedTradingItemRepository` passes
@@ -228,7 +228,7 @@ They import only the standard library and other domain modules.
 
 ## Infrastructure prerequisite for the application tests
 
-- [ ] **I1** `src/infrastructure/tis/trading_item_store_gateway.py` —
+- [x] **I1** `src/infrastructure/tis/trading_item_store_gateway.py` —
       implement `TisTradingItemStoreGateway(api: StoreApi,
       subscription: str)` over `tis_client`'s `StoreApi`: `resolve` →
       `resolve_trading_items(codes=…)` split into `Resolution`,
@@ -238,7 +238,7 @@ They import only the standard library and other domain modules.
       Read `tis_client.application.ports.store_api` first for the exact
       signatures. Per design § Repository Implementations (Stories 2, 3, 4,
       5).
-- [ ] **I1t** `tests/infrastructure/tis/test_trading_item_store_gateway.py`
+- [x] **I1t** `tests/infrastructure/tis/test_trading_item_store_gateway.py`
       — over `tis_client.testing.FakeStore`: resolve known and unknown
       codes, subscribe twice, unsubscribe a non-member, 50 codes in one
       resolve call, and `fail_next(...)` errors mapped to
@@ -248,90 +248,101 @@ They import only the standard library and other domain modules.
 
 All files are under `src/application/`.
 
-- [ ] **A1** `subscribed_trading_item/dto.py` — implement frozen
+- [x] **A1** `subscribed_trading_item/dto.py` — implement frozen
       dataclasses `SubscribedTradingItemDto`, `AddResultDto`,
       `ImportSummaryDto` and `ImportProgressDto` (`state` is
       `Literal["running", "finished", "cancelled"]`) per design § DTOs
       (Stories 1, 2, 3).
-- [ ] **A1t** `tests/application/subscribed_trading_item/test_dto.py` —
+- [x] **A1t** `tests/application/subscribed_trading_item/test_dto.py` —
       the DTOs are frozen and hold only primitives, datetimes and dicts.
-- [ ] **A2** `sync_run/dto.py` — implement `SyncStatusDto` per design §
+- [x] **A2** `sync_run/dto.py` — implement `SyncStatusDto` per design §
       DTOs (Story 6).
-- [ ] **A2t** `tests/application/sync_run/test_dto.py` — frozen, with
+- [x] **A2t** `tests/application/sync_run/test_dto.py` — frozen, with
       optional `finished_at` and `error`.
-- [ ] **A3** `subscribed_trading_item/commands.py` — implement
+- [x] **A3** `subscribed_trading_item/commands.py` — implement
       `SubscribeCodes.execute(codes) -> ImportSummary` with the four steps
       and the failure rules in design § Commands: already present →
       `ALREADY_PRESENT`; resolve, unknown → `REJECTED_UNKNOWN`; one
       subscribe call; `add` each code. A `TradingItemStoreError` in step 2
       or 3 marks every remaining code `FAILED`; a `PersistenceError` in
       step 4 marks only that code `FAILED`. No rollback (Stories 2, 3, 4).
-- [ ] **A3t** `tests/application/subscribed_trading_item/test_subscribe_codes.py`
+- [x] **A3t** `tests/application/subscribed_trading_item/test_subscribe_codes.py`
       — fake repository and `TisTradingItemStoreGateway` over `FakeStore`:
       every outcome; a store failure in resolve and in subscribe; a local
       `add` failure followed by a retry that repairs it; resubmitting the
       same codes → all `ALREADY_PRESENT` and zero `FakeStore` writes.
-- [ ] **A4** `subscribed_trading_item/commands.py` — implement
+- [x] **A4** `subscribed_trading_item/commands.py` — implement
       `AddTradingItem.execute(raw) -> AddResultDto`: `EodhdCode.parse`
       (a `MalformedEodhdCode` is raised before any outbound call), then
       `SubscribeCodes`; `REJECTED_UNKNOWN` → `UnknownEodhdCode`;
       `FAILED` → `TradingItemStoreError` or `PersistenceError` naming the
       code; `ALREADY_PRESENT` → `already_present=True` (Story 3).
-- [ ] **A4t** `tests/application/subscribed_trading_item/test_add_trading_item.py`
+- [x] **A4t** `tests/application/subscribed_trading_item/test_add_trading_item.py`
       — added, already present, malformed (no gateway call made), unknown,
       store failure, local failure.
-- [ ] **A5** `subscribed_trading_item/import_job.py` — implement
+- [x] **A5** `subscribed_trading_item/import_job.py` — implement
       `ImportJob` (`CHUNK_SIZE = 50`; daemon `threading.Thread`; records
       malformed lines as `REJECTED_MALFORMED` first; `SubscribeCodes` per
       chunk with merged summaries; cancel flag checked between chunks;
       `progress() -> ImportProgressDto` guarded by a lock; `cancel()`;
       `wait(timeout)`) per design § Commands (Story 2).
-- [ ] **A5t** `tests/application/subscribed_trading_item/test_import_job.py`
+- [x] **A5t** `tests/application/subscribed_trading_item/test_import_job.py`
       — 120 codes run as chunks of 50, 50 and 20; progress counts; cancel
       between chunks leaves finished chunks added; a failing chunk leaves
       the other chunks unaffected; `ALREADY_PRESENT` omitted from the
       summary's code lists but counted.
-- [ ] **A6** `subscribed_trading_item/commands.py` — implement
+- [x] **A6** `subscribed_trading_item/commands.py` — implement
       `ImportTradingItemsFile.start(content: bytes) -> ImportJob`:
       `TradingItemsFile.parse` errors (`UnreadableTradingItemsFile`,
       `EmptyTradingItemsFile`, `TooManyCodes`) are raised before any
       change; otherwise returns a started job (Story 2).
-- [ ] **A6t** `tests/application/subscribed_trading_item/test_import_trading_items_file.py`
+- [x] **A6t** `tests/application/subscribed_trading_item/test_import_trading_items_file.py`
       — each parse error raised synchronously with the repository and
       gateway untouched; a valid file returns a running job.
-- [ ] **A7** `subscribed_trading_item/commands.py` — implement
+- [x] **A7** `subscribed_trading_item/commands.py` — implement
       `DeleteTradingItem.execute(raw)`: parse, then inside
       `SyncExclusion.hold()`: `get` (absent → return), `unsubscribe([id])`,
       `PriceDataStore.purge(id)`, `remove(code)`, in that fixed order and
       stopping at the first failure (Story 5).
-- [ ] **A7t** `tests/application/subscribed_trading_item/test_delete_trading_item.py`
+- [x] **A7t** `tests/application/subscribed_trading_item/test_delete_trading_item.py`
       — success; an absent code is a no-op; a failure at each of the three
       steps followed by a retry that finishes; `SyncInProgress` when the
       exclusion is held, with nothing changed; the order of calls.
-- [ ] **A8** `subscribed_trading_item/queries.py` — implement
+- [x] **A8** `subscribed_trading_item/queries.py` — implement
       `ListSubscribedTradingItems.execute() -> list[SubscribedTradingItemDto]`
       reading only the repository, sorted by code (Story 1).
-- [ ] **A8t** `tests/application/subscribed_trading_item/test_queries.py`
+- [x] **A8t** `tests/application/subscribed_trading_item/test_queries.py`
       — sorted, each code once, empty list, and no gateway call.
-- [ ] **A9** `sync_run/queries.py` — implement `GetSyncStatus.execute() ->
+- [x] **A9** `sync_run/queries.py` — implement `GetSyncStatus.execute() ->
       SyncStatusDto | None` reading only `SyncStatusReader.latest()`
       (Story 6).
-- [ ] **A9t** `tests/application/sync_run/test_queries.py` — `None` when
+- [x] **A9t** `tests/application/sync_run/test_queries.py` — `None` when
       never synced; each state maps to the DTO.
-- [ ] **A10** `sync_run/commands.py` — implement
+- [x] **A10** `sync_run/commands.py` — implement
       `StartManualSync` (`execute()` passes `SyncInProgress` through; a
       read-only `available` property forwards `SyncTrigger.available`;
       clarification 3) and `StopManualSync.execute(timeout=5.0)` calling
       `SyncTrigger.shutdown(timeout)` (Story 7, close path).
-- [ ] **A10t** `tests/application/sync_run/test_commands.py` — start
+- [x] **A10t** `tests/application/sync_run/test_commands.py` — start
       forwards to the trigger, `SyncInProgress` passes through, `available`
       mirrors the trigger, stop passes the timeout (default 5.0).
+
+- [x] **A11** `errors.py` (new, `src/application/`) — re-export the domain
+      exceptions the desktop UI handles (`MalformedEodhdCode`,
+      `UnknownEodhdCode`, `UnreadableTradingItemsFile`, `EmptyTradingItemsFile`,
+      `TooManyCodes`, `TradingItemStoreError`, `PersistenceError`,
+      `SyncInProgress`, `SyncNotConfigured`) so `api/` never imports `domain/`
+      (`domain-driven-design.md`: "`api/` depends on `application/`, never
+      `domain/` directly"). Added during implementation; see
+      `implementation-notes.md`.
+- [x] **A11t** `tests/application/test_errors.py` — each name is the same
+      class as the domain one.
 
 ## Infrastructure Layer
 
 All files are under `src/infrastructure/`.
 
-- [ ] **I2** `settings.py` — implement `MissingSetting(name)` and the
+- [x] **I2** `settings.py` — implement `MissingSetting(name)` and the
       frozen `Settings` (`mysql_url`, `tis_base_url`, `tis_api_key`,
       `tis_subscription`, `table_prefix`) with
       `Settings.from_env(environ=None)`. It reads `MARKET_DB_MYSQL_URL`,
@@ -340,7 +351,7 @@ All files are under `src/infrastructure/`.
       other variable that is unset or empty raises `MissingSetting`,
       naming the variable and never containing a value. Does no I/O. Per
       design § Persistence (Settings).
-- [ ] **I2t** `tests/infrastructure/test_settings.py` — all set; each
+- [x] **I2t** `tests/infrastructure/test_settings.py` — all set; each
       required variable missing, then empty; the prefix default; the API
       key value never appears in the exception message or in `repr` of
       `MissingSetting`.
@@ -361,11 +372,11 @@ All files are under `src/infrastructure/`.
 - [ ] **I4t** `tests/infrastructure/db/test_schema.py` — integration:
       run twice without error, the table exists with the primary key on
       `eodhd_code`.
-- [ ] **I5** `tis/sink_factory.py` — implement `build_sink(settings) ->
+- [x] **I5** `tis/sink_factory.py` — implement `build_sink(settings) ->
       MySqlSink` using `settings.mysql_url` and `settings.table_prefix`
       with the default `auto_migrate=True`, per design § Persistence
       (Shared sink).
-- [ ] **I5t** `tests/infrastructure/tis/test_sink_factory.py` — returns a
+- [x] **I5t** `tests/infrastructure/tis/test_sink_factory.py` — returns a
       `MySqlSink` with the configured prefix, makes no connection when
       built, and an invalid prefix raises `SinkConfigurationError`.
 - [ ] **I6** `repositories/mysql_subscribed_trading_item_repository.py` —
@@ -395,12 +406,12 @@ All files are under `src/infrastructure/`.
       integration: `hold()` works alone; with a lock held by a second
       `MySqlSink` it raises `SyncInProgress`; after the block the lock is
       free again.
-- [ ] **I9** `sync_run/unavailable.py` — implement
+- [x] **I9** `sync_run/unavailable.py` — implement
       `UnavailableSyncStatusReader` (both methods return `None`) and
       `UnavailableSyncTrigger` (`available` is `False`; `start_manual()`
       raises `SyncNotConfigured`; `shutdown(timeout)` is a no-op), per
       design § Repository Implementations (Stories 6, 7; clarification 1).
-- [ ] **I9t** `tests/infrastructure/sync_run/test_unavailable.py` — both
+- [x] **I9t** `tests/infrastructure/sync_run/test_unavailable.py` — both
       readers return `None`, `available` is `False`, `start_manual` raises
       `SyncNotConfigured`, `shutdown` does nothing; both classes satisfy
       their protocols (`mypy`).
@@ -411,106 +422,106 @@ All files are under `src/api/desktop/`. Views only render and emit
 signals. Presenters hold state and call use cases (design § Frontend
 Design). Names follow the glossary.
 
-- [ ] **U1** `background_task.py` — implement
+- [x] **U1** `background_task.py` — implement
       `run_in_background(fn, on_done, on_error)`: runs `fn` on the global
       `QThreadPool`, then calls `on_done(result)` or `on_error(exception)`
       on the thread of the calling `QObject` (clarification 2; design §
       Frontend Design).
-- [ ] **U1t** `tests/api/desktop/test_background_task.py` — `pytest-qt`
+- [x] **U1t** `tests/api/desktop/test_background_task.py` — `pytest-qt`
       with `qtbot.waitSignal`: a result reaches `on_done`, an exception
       reaches `on_error`, and the callbacks run on the main thread.
-- [ ] **U2** `subscribed_trading_items_view.py` — implement
+- [x] **U2** `subscribed_trading_items_view.py` — implement
       `SubscribedTradingItemsView(QWidget)`: shows the sorted codes or an
       empty-state label; each row has a Delete button, disabled while
       `sync_running`; emits `delete_requested(code: str)` (Stories 1, 5).
-- [ ] **U2t** `tests/api/desktop/test_subscribed_trading_items_view.py` —
+- [x] **U2t** `tests/api/desktop/test_subscribed_trading_items_view.py` —
       `pytest-qt`: codes in order, the empty-state label, the signal on
       click, Delete disabled while syncing.
-- [ ] **U3** `subscribed_trading_items_presenter.py` — implement
+- [x] **U3** `subscribed_trading_items_presenter.py` — implement
       `SubscribedTradingItemsPresenter`: loads the list through
       `ListSubscribedTradingItems`; on `delete_requested` confirms with a
       `QMessageBox` naming the code, then runs `DeleteTradingItem` through
       `run_in_background`; shows the error from `SyncInProgress`,
       `TradingItemStoreError` or `PersistenceError`; reloads after any
       change (Stories 1, 5).
-- [ ] **U3t** `tests/api/desktop/test_subscribed_trading_items_presenter.py`
+- [x] **U3t** `tests/api/desktop/test_subscribed_trading_items_presenter.py`
       — fake use cases and a patched `QMessageBox`: load, cancel keeps the
       code, confirm deletes and reloads, each error is shown and the list
       stays correct.
-- [ ] **U4** `add_trading_item_view.py` — implement
+- [x] **U4** `add_trading_item_view.py` — implement
       `AddTradingItemView(QWidget)`: a text field and an Add button; blank
       input is rejected locally with a message; emits
       `add_requested(raw: str)`; shows a one-line result message (Story 3).
-- [ ] **U4t** `tests/api/desktop/test_add_trading_item_view.py` — blank and
+- [x] **U4t** `tests/api/desktop/test_add_trading_item_view.py` — blank and
       whitespace-only input emits nothing and shows a message; valid input
       emits the raw text.
-- [ ] **U5** `add_trading_item_presenter.py` — implement
+- [x] **U5** `add_trading_item_presenter.py` — implement
       `AddTradingItemPresenter`: runs `AddTradingItem` through
       `run_in_background`, maps each result or exception to a message
       naming the code (added, already present, malformed, unknown, store
       or database failure), and emits `items_changed` after a change
       (Story 3, 4).
-- [ ] **U5t** `tests/api/desktop/test_add_trading_item_presenter.py` — one
+- [x] **U5t** `tests/api/desktop/test_add_trading_item_presenter.py` — one
       case per result and exception, and `items_changed` only when a code
       was added.
-- [ ] **U6** `import_view.py` — implement `ImportView(QWidget)`: a
+- [x] **U6** `import_view.py` — implement `ImportView(QWidget)`: a
       file-picker button, a progress label ("_n_ of _N_ codes processed")
       and a summary table of counts plus code lists; emits
       `file_chosen(path: str)` (Story 2).
-- [ ] **U6t** `tests/api/desktop/test_import_view.py` — the progress text,
+- [x] **U6t** `tests/api/desktop/test_import_view.py` — the progress text,
       the summary counts per outcome, code lists, and `ALREADY_PRESENT`
       shown as a count only.
-- [ ] **U7** `import_presenter.py` — implement `ImportPresenter`: reads the
+- [x] **U7** `import_presenter.py` — implement `ImportPresenter`: reads the
       chosen file and calls `ImportTradingItemsFile.start`; shows a parse
       error at once; polls `job.progress()` every 1 s with a `QTimer`;
       emits `items_changed` when the job ends; `shutdown()` cancels the
       job and waits up to 5 s (Story 2).
-- [ ] **U7t** `tests/api/desktop/test_import_presenter.py` — a fake job:
+- [x] **U7t** `tests/api/desktop/test_import_presenter.py` — a fake job:
       progress updates, the summary at the end, `items_changed` emitted
       once, each parse error shown, `shutdown` calls `cancel` and `wait(5)`.
-- [ ] **U8** `sync_status_view.py` — implement `SyncStatusView(QWidget)`:
+- [x] **U8** `sync_status_view.py` — implement `SyncStatusView(QWidget)`:
       shows state, trigger, start and end time in local time, the error,
       or "Never synced"; a "Sync now" button disabled while running or
       when the trigger is unavailable, with the "Sync not configured"
       tooltip; emits `sync_now_requested` (Stories 6, 7).
-- [ ] **U8t** `tests/api/desktop/test_sync_status_view.py` — "Never
+- [x] **U8t** `tests/api/desktop/test_sync_status_view.py` — "Never
       synced", a running run, a succeeded run, a failed run with its error,
       UTC shown as local time (set `TZ` for the test), button states.
-- [ ] **U9** `sync_status_presenter.py` — implement
+- [x] **U9** `sync_status_presenter.py` — implement
       `SyncStatusPresenter`: refreshes on start and after "Sync now", then
       every 5 s while `running`; starts a run through `StartManualSync`
       and shows "a sync is already in progress" on `SyncInProgress`; reads
       `StartManualSync.available`; emits `sync_running_changed`;
       `shutdown()` stops its timer and calls `StopManualSync` with 5 s
       (Stories 6, 7).
-- [ ] **U9t** `tests/api/desktop/test_sync_status_presenter.py` — timer
+- [x] **U9t** `tests/api/desktop/test_sync_status_presenter.py` — timer
       only while running (`qtbot` with a fake clock or short interval),
       `sync_running_changed` on each change, `SyncInProgress` message,
       unavailable trigger disables the button, `shutdown` calls
       `StopManualSync`.
-- [ ] **U10** `main_window.py` — implement `MainWindow(QMainWindow)`: lays
+- [x] **U10** `main_window.py` — implement `MainWindow(QMainWindow)`: lays
       out the three panels, connects `items_changed` → list reload and
       `sync_running_changed` → Delete enabled state, and on close calls
       `ImportPresenter.shutdown()` and `SyncStatusPresenter.shutdown()`
       (design § State management, Stories 2, 5, 7).
-- [ ] **U10t** `tests/api/desktop/test_main_window.py` — signal wiring with
+- [x] **U10t** `tests/api/desktop/test_main_window.py` — signal wiring with
       fake presenters, and closing the window calls both `shutdown`s.
-- [ ] **U11** `composition.py` — implement `build_main_window(settings)`
+- [x] **U11** `composition.py` — implement `build_main_window(settings)`
       wiring the adapters (`ConnectionFactory`, `ensure_schema`,
       `build_sink`, `MySqlSubscribedTradingItemRepository`,
       `TisTradingItemStoreGateway` over a `StoreClient`,
       `TisPriceDataStore`, `TisSyncExclusion`, and the `Unavailable*`
       sync adapters) into the use cases and presenters. It is the only
       place that imports concrete adapters (design § API Layer).
-- [ ] **U11t** `tests/api/desktop/test_composition.py` — `build_main_window`
+- [x] **U11t** `tests/api/desktop/test_composition.py` — `build_main_window`
       with fake settings and patched connection and client factories
       returns a window, makes no connection while building the objects,
       and uses the `Unavailable*` adapters.
-- [ ] **U12** `__main__.py` — implement `main() -> int`: `Settings.from_env()`
+- [x] **U12** `__main__.py` — implement `main() -> int`: `Settings.from_env()`
       (a `MissingSetting` is shown in a `QMessageBox` naming the variable,
       exit code 1), `build_main_window`, show and run the event loop.
       Run as `python -m market_database.api.desktop`.
-- [ ] **U12t** `tests/api/desktop/test_main.py` — with
+- [x] **U12t** `tests/api/desktop/test_main.py` — with
       `QT_QPA_PLATFORM=offscreen`: a missing setting returns 1 and names
       the variable; the happy path shows the window (event loop patched
       out).
@@ -523,7 +534,7 @@ Design). Names follow the glossary.
       delete one while a second sink holds the lock (rejected, nothing
       changed), delete again without the lock (code and price data gone),
       restart (new objects) and list again (Stories 1, 3, 4, 5).
-- [ ] **E2** `README.md` — add a "Subscription desktop app" section: the
+- [x] **E2** `README.md` — add a "Subscription desktop app" section: the
       five environment variables (which one has a default), the MySQL
       requirement, `pip install -r requirements.txt`, and
       `python -m market_database.api.desktop` (run with `PYTHONPATH=src`).
@@ -538,7 +549,8 @@ Design). Names follow the glossary.
 - **D8–D10, D13–D15 → F1.** The fakes implement those protocols.
 - **D9 → I1.** I1 also needs S1 (`tis-client` installed).
 - **A1 → A3.** **A3 → A4, A5.** **A5 → A6.** A3–A7 tests need F1 and I1.
-- **A7** needs D10 and D13. **A9, A10** need D14 and D15.
+- **A7** needs D10 and D13. **A9, A10** need D14 and D15. **A11** comes
+  before the desktop layer (U3 onwards import it).
 - **I2 → I3 → I4 → I6.** I5, I7 and I8 need I2 and S4; I6t also needs D8t.
   I9 needs D12, D14 and D15.
 - **U1 → U3, U5, U9** (they use `run_in_background`).

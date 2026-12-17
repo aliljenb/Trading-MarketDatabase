@@ -1,0 +1,24 @@
+"""The failures the desktop UI handles, re-exported so `api/` never imports `domain/`."""
+
+from market_database.domain.subscribed_trading_item.exceptions import (
+    EmptyTradingItemsFile,
+    MalformedEodhdCode,
+    PersistenceError,
+    TooManyCodes,
+    TradingItemStoreError,
+    UnknownEodhdCode,
+    UnreadableTradingItemsFile,
+)
+from market_database.domain.sync_run.exceptions import SyncInProgress, SyncNotConfigured
+
+__all__ = [
+    "EmptyTradingItemsFile",
+    "MalformedEodhdCode",
+    "PersistenceError",
+    "SyncInProgress",
+    "SyncNotConfigured",
+    "TooManyCodes",
+    "TradingItemStoreError",
+    "UnknownEodhdCode",
+    "UnreadableTradingItemsFile",
+]
