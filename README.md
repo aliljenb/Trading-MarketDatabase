@@ -39,6 +39,20 @@ The app reads five environment variables. Only the last one has a default.
 | `TIS_SUBSCRIPTION` | Name of the Market Database's subscription in the store |
 | `TIS_SINK_TABLE_PREFIX` | Prefix of the price-data tables. Default: `tis_`. Must match the prefix the sync uses |
 
+`.env.example` lists them all. Copy it to `sync.env`, which git ignores, and fill in your
+values:
+
+```bash
+cp .env.example sync.env && chmod 600 sync.env
+```
+
+Nothing loads `sync.env` automatically. Load it in each new shell before you start the app or
+the sync:
+
+```bash
+set -a && . ./sync.env && set +a
+```
+
 If a required variable is missing or empty, the app names it in a dialog and exits with
 code 1.
 
@@ -79,9 +93,9 @@ Only one sync runs at a time. A skipped run (exit `2`) is normal when a run is s
 ### Example: crontab
 
 Every weekday at 18:30, after the markets close. Cron doesn't load your shell's environment,
-so this reads the settings from `sync.env`: one `NAME=value` per line, with quotes around a
-value that contains `&`, `;`, `$` or spaces. `set -a` passes them on to the command. The file
-holds your API key, so it is in `.gitignore`; run `chmod 600 sync.env` too.
+so this reads the settings from `sync.env` (see **Configure**). Keep the single quotes around
+the values: the shell would otherwise act on characters such as `&`, `;`, `$` and spaces.
+`set -a` passes the settings on to the command.
 
 ```cron
 30 18 * * 1-5 cd /path/to/Trading-MarketDatabase && set -a && . ./sync.env && set +a && PYTHONPATH=src .venv/bin/python -m market_database.api.cli.sync 2>> sync.log
