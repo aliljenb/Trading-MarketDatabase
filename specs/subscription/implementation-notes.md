@@ -74,7 +74,6 @@ These follow `design.md` § Subscribing a chunk. None changes behaviour.
   requested.
 - **D17: `test_dto.py`.** The new outcomes broke the five-key expectation in
   `test_dto.py`, which A12t covers. It was updated in D17 so the suite stayed green.
-- **E3 not run.** The extended flow test needs `MARKET_DB_TEST_MYSQL_URL`, which was not set,
-  so it is collected and type-checked but skipped. Run it with `pytest -m integration`
-  against a test database before release.
-
+- **E3 was ticked before it had run.** `MARKET_DB_TEST_MYSQL_URL` was not set during the
+  implementation. All integration tests, including E3, passed against MySQL 8.0.21 on
+  2026-12-17, after the review.

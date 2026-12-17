@@ -59,6 +59,7 @@ class SyncStatusPresenter(QObject):
         self._refreshing = False
         self._closed = False
         self._started_at: datetime | None = None
+        self._read_failure_shown = False
         # Refreshes for as long as the app is open, so a cron run that starts while the app is
         # idle is noticed.
         self._timer = QTimer(self)
@@ -84,7 +85,7 @@ class SyncStatusPresenter(QObject):
         )
 
     def on_sync_now_requested(self) -> None:
-        self._view.show_message("")
+        self._show_message("")
         run_in_background(
             self._start_sync.execute,
             lambda _r: self.refresh(),
@@ -101,6 +102,8 @@ class SyncStatusPresenter(QObject):
 
     def _show_status(self, status: SyncStatusDto | None) -> None:
         self._refreshing = False
+        if self._read_failure_shown:
+            self._show_message("")
         self._view.set_status(status)
         running = status is not None and status.state == "running"
         if status is not None and running and not self._closed:
@@ -122,12 +125,18 @@ class SyncStatusPresenter(QObject):
 
     def _refresh_failed(self, error: Exception) -> None:
         self._refreshing = False
-        self._view.show_message(f"Could not read the sync status ({type(error).__name__}).")
+        self._show_message(f"Could not read the sync status ({type(error).__name__}).")
+        self._read_failure_shown = True
 
     def _start_failed(self, error: Exception) -> None:
         if isinstance(error, SyncInProgress):
-            self._view.show_message("A sync is already in progress.")
+            self._show_message("A sync is already in progress.")
             self.refresh()
         else:
             # Only the type: an exception's text may hold a connection URL or an API key.
-            self._view.show_message(f"Could not start sync: {type(error).__name__}")
+            self._show_message(f"Could not start sync: {type(error).__name__}")
+
+    def _show_message(self, text: str) -> None:
+        """Replace the message; only a read failure is cleared by the next successful read."""
+        self._view.show_message(text)
+        self._read_failure_shown = False

@@ -303,3 +303,48 @@ def test_a_failing_status_read_is_shown_and_does_not_block_the_next_refresh(
     presenter.refresh()
     qtbot.waitUntil(lambda: view.state_text() == "Succeeded", timeout=5000)
     presenter.shutdown()
+
+
+class FailingOnce:
+    """Fails the first status read and succeeds from then on."""
+
+    def __init__(self) -> None:
+        self.calls = 0
+
+    def execute(self) -> SyncStatusDto | None:
+        self.calls += 1
+        if self.calls == 1:
+            raise RuntimeError("down")
+        return DONE
+
+
+def test_a_read_failure_is_cleared_by_the_next_successful_read(qtbot: QtBot) -> None:
+    view = SyncStatusView()
+    qtbot.addWidget(view)
+    presenter = SyncStatusPresenter(
+        view, FailingOnce(), FakeStarter(), FakeStopper(), refresh_interval_ms=SLOW
+    )
+    presenter.start()
+    qtbot.waitUntil(lambda: "Could not read" in view.message(), timeout=5000)
+    presenter.refresh()
+    qtbot.waitUntil(lambda: view.state_text() == "Succeeded", timeout=5000)
+    assert view.message() == ""
+    presenter.shutdown()
+
+
+def test_a_start_error_survives_a_later_successful_read(qtbot: QtBot) -> None:
+    # It replaces a read failure here, so the read failure's clearing must not apply to it.
+    view = SyncStatusView()
+    qtbot.addWidget(view)
+    starter = FakeStarter(error=RuntimeError("bug"))
+    presenter = SyncStatusPresenter(
+        view, FailingOnce(), starter, FakeStopper(), refresh_interval_ms=SLOW
+    )
+    presenter.start()
+    qtbot.waitUntil(lambda: "Could not read" in view.message(), timeout=5000)
+    view.click_sync_now()
+    qtbot.waitUntil(lambda: "Could not start sync" in view.message(), timeout=5000)
+    presenter.refresh()
+    qtbot.waitUntil(lambda: view.state_text() == "Succeeded", timeout=5000)
+    assert view.message() == "Could not start sync: RuntimeError"
+    presenter.shutdown()

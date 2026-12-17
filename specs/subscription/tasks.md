@@ -852,6 +852,28 @@ Paths as above (`src/` = `src/market_database/`, `tests/` =
       checks pass (the docs are not Python, so there is no new test;
       read the changed sections back).
 
+### Review follow-up (2026-12-17)
+
+Found by `/review subscription`; the user approved adding and implementing
+these two pairs.
+
+- [x] **U19** `sync_status_presenter.py` — when a status read succeeds,
+      clear the message "Could not read the sync status (…)" that an
+      earlier failed read left. Clear only that message: "A sync is already
+      in progress." and "Could not start sync: …" stay until the next
+      "Sync now". Needed since U18 refreshes all the time, so one brief
+      failure would otherwise stay on screen (design § Components,
+      `SyncStatusPresenter`; Story 6).
+- [x] **U19t** `tests/api/desktop/test_sync_status_presenter.py` — the
+      message goes away after the next successful read; a start error is
+      still shown after a later successful read, also when it replaced a
+      read failure.
+- [x] **A18t** `tests/application/subscribed_trading_item/test_subscribe_codes.py`
+      — a code that the gateway reports as neither resolved nor unknown is
+      `FAILED` with a `TradingItemStoreError`, is neither requested nor
+      stored, and leaves the other codes unaffected. Test only: A13 already
+      implements it (`implementation-notes.md`, "codes with no answer").
+
 ## Task Dependencies
 
 - **S1 → everything.** S2 and S4 need S1; run `pytest`, `ruff` and `mypy`
@@ -887,6 +909,7 @@ Paths as above (`src/` = `src/market_database/`, `tests/` =
     `main_window.py`, which stay unchanged: run `test_composition.py`
     and `test_main_window.py` after each to confirm.
   - **E3** needs A15, A16 and I11. **E4** comes last.
+  - **U19** needs U18. **A18t** needs A13.
 - **Not in this feature:** `store-sync-integration` adds the `sync_runs`
   table to `ensure_schema` (I4) and replaces the `Unavailable*` adapters
   in `composition.py` (U11) with the real ones.
@@ -914,4 +937,6 @@ Paths as above (`src/` = `src/market_database/`, `tests/` =
 | 3 Busy bar for a single add | U13, U14 |
 | 4 Consistency (request subscribes in the same call; retry repairs) | I11, A14, E3 |
 | 6 Busy bar and elapsed time for a Sync Run, cron run noticed | U16, U17, U18 |
+| 6 A failed status read doesn't stay on screen | U19 |
+| 4 A code the store gives no answer for | A18t |
 | Open Questions: installation guide | E4 |

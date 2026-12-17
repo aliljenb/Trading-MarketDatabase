@@ -20,6 +20,7 @@ from market_database.domain.subscribed_trading_item.exceptions import (
     UnsupportedReason,
 )
 from market_database.domain.subscribed_trading_item.import_outcome import ImportOutcome as O
+from market_database.domain.subscribed_trading_item.trading_item_store_gateway import Resolution
 from market_database.domain.subscribed_trading_item.value_objects import (
     EodhdCode,
     TradingItemId,
@@ -318,3 +319,20 @@ def test_an_empty_chunk_yields_nothing(
     store = make_store([])
     assert run(build(store, repository), []).results == []
     assert store.calls == []
+
+
+def test_a_code_the_store_gives_no_answer_for_fails_and_is_not_requested(
+    repository: InMemorySubscribedTradingItemRepository,
+) -> None:
+    class SilentAboutMsft(TisTradingItemStoreGateway):
+        def resolve(self, codes: Sequence[EodhdCode]) -> Resolution:
+            answer = super().resolve(codes)
+            return Resolution(answer.resolved, answer.unknown - {MSFT})
+
+    store = make_store(["AAPL.US"], listings=["MSFT.US", "NVDA.US"])
+    use_case = SubscribeCodes(repository, SilentAboutMsft(store, SUBSCRIPTION), now=lambda: NOW)
+    result = run(use_case, [AAPL, MSFT, NVDA])
+    assert result.outcomes == {"AAPL.US": O.ADDED, "MSFT.US": O.FAILED, "NVDA.US": O.REQUESTED}
+    assert isinstance(result.causes["MSFT.US"], TradingItemStoreError)
+    assert repository.get(MSFT) is None
+    assert len(members(store)) == 2  # AAPL and NVDA only
