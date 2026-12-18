@@ -61,10 +61,10 @@ Don't create any tables. The app and the sync create their own the first time th
 ## 4. Fill in the settings
 
 ```bash
-cp .env.example sync.env && chmod 600 sync.env
+cp .env.example .env && chmod 600 .env
 ```
 
-Open `sync.env` and set these four. Keep the single quotes.
+Open `.env` and set these four. Keep the single quotes.
 
 | Setting | Value |
 |---------|-------|
@@ -76,10 +76,10 @@ Open `sync.env` and set these four. Keep the single quotes.
 Percent-encode special characters in the database password, for example `@` as `%40` and `/` as
 `%2F`. Leave `TIS_SINK_TABLE_PREFIX` out unless you need a prefix other than `tis_`.
 
-Nothing loads `sync.env` automatically. Load it now, and again in every new shell:
+Nothing loads `.env` automatically. Load it now, and again in every new shell:
 
 ```bash
-set -a && . ./sync.env && set +a
+set -a && . ./.env && set +a
 ```
 
 ## 5. Create the subscription
