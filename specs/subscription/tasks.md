@@ -4,7 +4,7 @@
 
 - [x] Draft
 - [x] In Review
-- [x] Approved (amended 2026-12-17 for the amended requirements and design, and with the Failed lookup message tasks; the tasks above the Amendment heading are done and unchanged; re-approved 2026-12-17; amended 2026-12-17 with the Sync duration and refresh tasks; re-approved 2026-12-17; amended 2026-12-17 with the Deleting several codes tasks, Story 8; re-approved 2026-12-17; amended 2026-12-17 with the Removing the deletion summary tasks, Story 8; re-approved 2026-12-17; amended 2026-12-17 with the One path for every delete tasks, Stories 5 and 8; re-approved 2026-12-17)
+- [x] Approved (amended 2026-12-17 for the amended requirements and design, and with the Failed lookup message tasks; the tasks above the Amendment heading are done and unchanged; re-approved 2026-12-17; amended 2026-12-17 with the Sync duration and refresh tasks; re-approved 2026-12-17; amended 2026-12-17 with the Deleting several codes tasks, Story 8; re-approved 2026-12-17; amended 2026-12-17 with the Removing the deletion summary tasks, Story 8; re-approved 2026-12-17; amended 2026-12-17 with the One path for every delete tasks, Stories 5 and 8; re-approved 2026-12-17; amended 2026-12-18 with the File limit 1,000 tasks, Story 2; re-approved 2026-12-18)
 
 ## How to use this file
 
@@ -1448,6 +1448,34 @@ Two small points the design leaves open, settled here:
       the same. This deletes real data, so the trader does it or agrees to it
       first, with a code they are happy to lose. Needs U41.
 
+### File limit 1,000 (2026-12-18)
+
+From the amendment "the file limit is 1,000 distinct codes" (Story 2; design §
+Value Objects, § Testing strategy, § Open Questions). Paths as above. D16
+and D16t stay ticked: they describe the limit at the time (500). These tasks
+override them. Nothing else changes: `TooManyCodes` takes the limit as an
+argument, so the presenter message and the application layer follow the
+constant.
+
+- [x] **D22** `src/market_database/domain/subscribed_trading_item/trading_items_file.py`
+      — change `MAX_CODES` from `500` to `1_000` (design § Value Objects;
+      Story 2). Overrides D16.
+- [ ] **D22t** `tests/market_database/domain/subscribed_trading_item/test_trading_items_file.py`
+      — change the boundary cases to exactly 1,000 accepted and 1,001
+      rejected (`TooManyCodes(1001, 1000)`), and 1,000 distinct plus
+      duplicates accepted (the `_many(500)`, `_many(501)` and
+      `500 + C0.US, C1.US` cases). Also change the example numbers in
+      `tests/market_database/domain/subscribed_trading_item/test_exceptions.py`
+      and `tests/market_database/api/desktop/test_import_presenter.py` from
+      `501`/`500` to `1001`/`1000` (the expected text "1001 distinct codes;
+      the limit is 1000", in whatever number format the presenter already
+      uses). Leave `RUNNING_REFRESH_INTERVAL_MS = 500`, the window-size
+      numbers in `test_window_layout.py`, the HTTP 500 in
+      `test_request_refusals.py` and the 500-code list in U27t unchanged:
+      they are not the file limit.
+- [x] **E12** `docs/installation.md` — in § 6 (line 126) change "at most 500
+      codes" to "at most 1,000 codes". Needs D22.
+
 ## Task Dependencies
 
 - **S1 → everything.** S2 and S4 need S1; run `pytest`, `ruff` and `mypy`
@@ -1501,6 +1529,8 @@ Two small points the design leaves open, settled here:
   - **One path for every delete:** **U38** needs nothing new. **U39** needs
     U38. **U40, U41, U42** need U39. Do U39–U42 together and run the checks
     after U42. **E11** comes last.
+  - **File limit 1,000:** **D22 → D22t.** **E12** needs D22. D22 and D22t
+    are done together; run the three checks after D22t.
 - **Not in this feature:** `store-sync-integration` adds the `sync_runs`
   table to `ensure_schema` (I4) and replaces the `Unavailable*` adapters
   in `composition.py` (U11) with the real ones.
@@ -1523,7 +1553,8 @@ Two small points the design leaves open, settled here:
 | Story / design item | Tasks |
 |---------------------|-------|
 | 2 Requesting codes from a file, new outcomes | D17, D18, A13, A14, A16, A17, U15, E3 |
-| 2 File limit 500 | D16 |
+| 2 File limit 500 (superseded by 1,000) | D16 |
+| 2 File limit 1,000 | D22, D22t, E12 |
 | 2 Import progress bar and notes | A12, A16, U15 |
 | 3 Requesting a single code, refusal messages | D18, D19, F2, I10, I11, A14, A15, U14, E3 |
 | 3 Busy bar for a single add | U13, U14 |

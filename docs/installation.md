@@ -123,7 +123,7 @@ PYTHONPATH=src python -m market_database.api.desktop
 ```
 
 Add codes one at a time with **Add**, or many at once with **Submit a file of codes...**. The
-file is UTF-8 text with one code per line, such as `AAPL.US`, and at most 500 codes. While a
+file is UTF-8 text with one code per line, such as `AAPL.US`, and at most 1,000 codes. While a
 file is processed, a progress bar shows how many codes are done. A single add shows a moving
 bar until the result appears.
 

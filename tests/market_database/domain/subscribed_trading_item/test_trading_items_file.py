@@ -73,18 +73,18 @@ def _many(count: int) -> bytes:
 
 
 def test_exactly_the_limit_is_accepted() -> None:
-    assert len(TradingItemsFile.parse(_many(500)).codes) == 500
+    assert len(TradingItemsFile.parse(_many(1000)).codes) == 1000
 
 
 def test_one_over_the_limit_is_rejected() -> None:
     with pytest.raises(TooManyCodes) as caught:
-        TradingItemsFile.parse(_many(501))
-    assert (caught.value.count, caught.value.limit) == (501, 500)
+        TradingItemsFile.parse(_many(1001))
+    assert (caught.value.count, caught.value.limit) == (1001, 1000)
 
 
 def test_duplicates_do_not_count_towards_the_limit() -> None:
-    content = _many(500) + b"\nC0.US\nC1.US"
-    assert len(TradingItemsFile.parse(content).codes) == 500
+    content = _many(1000) + b"\nC0.US\nC1.US"
+    assert len(TradingItemsFile.parse(content).codes) == 1000
 
 
 def test_codes_are_eodhd_codes() -> None:

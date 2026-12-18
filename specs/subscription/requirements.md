@@ -4,7 +4,7 @@
 
 - [x] Draft
 - [x] In Review
-- [x] Approved (amended 2026-12-17: requesting codes that are not onboarded, Stories 2 and 3; file limit 500; progress bars, Stories 2, 3 and 6; re-approved 2026-12-17; amended 2026-12-17: duration of a finished sync run, Story 6; re-approved 2026-12-17; amended 2026-12-17: deleting several codes in one action, Stories 5 and 8; re-approved 2026-12-17; amended 2026-12-17: removing the deletion summary when a new action starts, Story 8; re-approved 2026-12-17; amended 2026-12-17: deleting one code is confirmed and reported like deleting several, Stories 5 and 8; re-approved 2026-12-17)
+- [x] Approved (amended 2026-12-17: requesting codes that are not onboarded, Stories 2 and 3; file limit 500; progress bars, Stories 2, 3 and 6; re-approved 2026-12-17; amended 2026-12-17: duration of a finished sync run, Story 6; re-approved 2026-12-17; amended 2026-12-17: deleting several codes in one action, Stories 5 and 8; re-approved 2026-12-17; amended 2026-12-17: removing the deletion summary when a new action starts, Story 8; re-approved 2026-12-17; amended 2026-12-17: deleting one code is confirmed and reported like deleting several, Stories 5 and 8; re-approved 2026-12-17; amended 2026-12-18: file limit raised from 500 to 1,000 distinct codes, Story 2; re-approved 2026-12-18)
 
 ## Introduction
 
@@ -84,7 +84,7 @@ feature only shows its status and lets the trader start it.
       and end up as "Rejected – malformed".
 - [ ] A file that is not readable as UTF-8 text, or contains no non-blank
       lines, is rejected with an error message and nothing is changed.
-- [ ] A file with more than 500 distinct codes (after normalisation and
+- [ ] A file with more than 1,000 distinct codes (after normalisation and
       de-duplication, counting every distinct non-blank line) is rejected
       before any code is processed, with an error message stating the
       limit; nothing is changed.

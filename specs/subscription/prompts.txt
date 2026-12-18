@@ -13,3 +13,5 @@ item, submit a file of codes, add a code or sync.
 ------------------------------------------------------------------------
 If a single item is deleted, it shall be handled the same way as deleting multiple items, i.e. same confirmation
 dialog and the result shown in the same view. Now other labels (like today's "Deleted AAA.BB").
+------------------------------------------------------------------------
+Change to Story 2: 1,000 (instead of 500) distinct codes shall be allowed in the imported CSV file

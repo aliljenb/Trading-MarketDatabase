@@ -28,10 +28,10 @@ def test_malformed_trading_item_id_is_a_value_error() -> None:
 
 
 def test_too_many_codes_names_count_and_limit() -> None:
-    error = TooManyCodes(501, 500)
-    assert (error.count, error.limit) == (501, 500)
-    assert "501" in str(error)
-    assert "500" in str(error)
+    error = TooManyCodes(1001, 1000)
+    assert (error.count, error.limit) == (1001, 1000)
+    assert "1001" in str(error)
+    assert "1000" in str(error)
 
 
 def test_unknown_eodhd_code_names_the_code() -> None:

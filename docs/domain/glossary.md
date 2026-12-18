@@ -22,7 +22,7 @@ use these terms. Updated during `/spec-design`.
 | Subscription | The Market Database's named membership list in the `TradingItemStore`. It decides which Trading Items' price data the sync downloads. |
 | Subscribed Trading Item | One EODHD code in the internal list together with its Trading Item ID. A code is never stored here without having been added to the Subscription first. Entity and aggregate root `SubscribedTradingItem`. |
 | Internal list | The set of all Subscribed Trading Items, stored in the Market Database's MySQL table `subscribed_trading_items`. |
-| Trading Items file | A trader-submitted file with one EODHD code per line (at most 500 distinct codes). Value object `TradingItemsFile`. |
+| Trading Items file | A trader-submitted file with one EODHD code per line (at most 1,000 distinct codes). Value object `TradingItemsFile`. |
 | Import Job | The background processing of one Trading Items file, in chunks, with progress and cancellation. |
 | Import outcome | The result for one submitted code: Added, Requested, Already present, Rejected – malformed, Rejected – unknown, Rejected – unsupported, or Failed. |
 | Import summary | The import outcome of every code in one submission. |

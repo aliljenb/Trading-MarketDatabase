@@ -18,7 +18,7 @@ _BOM = "\ufeff"
 class TradingItemsFile:
     """A parsed file: its well-formed codes and its malformed lines, each distinct."""
 
-    MAX_CODES: ClassVar[int] = 500
+    MAX_CODES: ClassVar[int] = 1_000
 
     codes: tuple[EodhdCode, ...]
     malformed: tuple[str, ...]

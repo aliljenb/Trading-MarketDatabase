@@ -4,7 +4,7 @@
 
 - [x] Draft
 - [x] In Review
-- [x] Approved (amended 2026-12-17: requesting codes, file limit 500, progress bars, failed lookup message; re-approved 2026-12-17; amended 2026-12-17: duration of a finished Sync Run, refresh every 0.5 s while one is running; re-approved 2026-12-17; amended 2026-12-17: deleting several codes in one action, Story 8; re-approved 2026-12-17; amended 2026-12-17: removing the deletion summary when a new action starts, Story 8; re-approved 2026-12-17; amended 2026-12-17: deleting one code goes through the Deletion Job too, Stories 5 and 8; re-approved 2026-12-17)
+- [x] Approved (amended 2026-12-17: requesting codes, file limit 500, progress bars, failed lookup message; re-approved 2026-12-17; amended 2026-12-17: duration of a finished Sync Run, refresh every 0.5 s while one is running; re-approved 2026-12-17; amended 2026-12-17: deleting several codes in one action, Story 8; re-approved 2026-12-17; amended 2026-12-17: removing the deletion summary when a new action starts, Story 8; re-approved 2026-12-17; amended 2026-12-17: deleting one code goes through the Deletion Job too, Stories 5 and 8; re-approved 2026-12-17; amended 2026-12-18: file limit raised from 500 to 1,000, Story 2; re-approved 2026-12-18)
 
 ## Overview
 
@@ -100,7 +100,7 @@ action repairs (requirements Stories 4, 5 and 8).
 |--------------|------------|-------------------|
 | `EodhdCode` (`domain/subscribed_trading_item/value_objects.py`) | `value: str` | `EodhdCode.parse(raw)` **normalises** the input by trimming whitespace and converting to uppercase. It then requires `^[A-Z0-9_-]+\.[A-Z]+$` and raises `MalformedEodhdCode(raw)` if the input doesn't match. Instances are always normalised. Ordering is by `value`, which gives Story 1's alphabetical sort. |
 | `TradingItemId` (same module) | `value: str` | Must be non-empty and start with `itm_`. The format belongs to the `TradingItemStore`, so this is only a sanity check. |
-| `TradingItemsFile` (`domain/subscribed_trading_item/trading_items_file.py`) | `codes: tuple[EodhdCode, ...]` (distinct, in first-seen order), `malformed: tuple[str, ...]` (distinct normalised lines) | Built by `TradingItemsFile.parse(content: bytes)`, in this order: decode as UTF-8, otherwise raise `UnreadableTradingItemsFile`. Strip a leading BOM. Split on `\r\n`/`\n`. Strip one pair of surrounding `"`. Normalise each line and drop blank ones. If no lines remain, raise `EmptyTradingItemsFile`. De-duplicate. If more than `MAX_CODES = 500` distinct lines remain, raise `TooManyCodes(count, MAX_CODES)`. Finally, split the lines into well-formed codes and `malformed`. Multi-column lines are not split, so they end up malformed. |
+| `TradingItemsFile` (`domain/subscribed_trading_item/trading_items_file.py`) | `codes: tuple[EodhdCode, ...]` (distinct, in first-seen order), `malformed: tuple[str, ...]` (distinct normalised lines) | Built by `TradingItemsFile.parse(content: bytes)`, in this order: decode as UTF-8, otherwise raise `UnreadableTradingItemsFile`. Strip a leading BOM. Split on `\r\n`/`\n`. Strip one pair of surrounding `"`. Normalise each line and drop blank ones. If no lines remain, raise `EmptyTradingItemsFile`. De-duplicate. If more than `MAX_CODES = 1000` distinct lines remain, raise `TooManyCodes(count, MAX_CODES)`. Finally, split the lines into well-formed codes and `malformed`. Multi-column lines are not split, so they end up malformed. |
 | `ImportOutcome` (`domain/subscribed_trading_item/import_outcome.py`) | enum: `ADDED`, `REQUESTED`, `ALREADY_PRESENT`, `REJECTED_MALFORMED`, `REJECTED_UNKNOWN`, `REJECTED_UNSUPPORTED`, `FAILED` | Exactly the seven categories from Story 2. |
 | `ImportSummary` (`domain/subscribed_trading_item/import_summary.py`) | `outcomes: Mapping[str, ImportOutcome]` (key = normalised code or malformed line) | Each key has exactly one outcome. `merge(other)` refuses overlapping keys. `count(outcome)` and `codes(outcome)` give sorted lists for the summary view. |
 | `SyncRunSnapshot` (`domain/sync_run/value_objects.py`) | `state: SyncRunState` (`RUNNING`/`SUCCEEDED`/`FAILED`), `trigger: SyncRunTrigger` (`MANUAL`/`CRON`), `started_at: datetime`, `finished_at: datetime \| None`, `error: str \| None` | `finished_at` is `None` exactly when the state is `RUNNING`. `error` is non-`None` only when the state is `FAILED`. Datetimes are tz-aware UTC. This is a read-only view. The Sync Run itself belongs to `store-sync-integration`. `duration -> timedelta \| None` is derived, not stored: `finished_at - started_at`, or `None` when the run is `RUNNING` or its error is `INTERRUPTED` ("Interrupted"), because an abandoned run's end time is when it was noticed (Story 6). The constant `INTERRUPTED` moves from `entities.py` to `value_objects.py`, and `entities.py` imports it. |
@@ -119,7 +119,7 @@ unless noted.
 | `MalformedEodhdCode(raw)` | `EodhdCode.parse` gets a normalised value that isn't well-formed (Story 3, malformed input) |
 | `UnreadableTradingItemsFile` | the file isn't valid UTF-8 (Story 2) |
 | `EmptyTradingItemsFile` | the file has no non-blank lines (Story 2) |
-| `TooManyCodes(count, limit)` | the file has more than 500 distinct lines (Story 2) |
+| `TooManyCodes(count, limit)` | the file has more than 1,000 distinct lines (Story 2) |
 | `UnknownEodhdCode(code)` | the `TradingItemStore` refuses a request because the code is not in its Symbols (Stories 2 and 3) |
 | `UnsupportedEodhdCode(code, reason)` | the `TradingItemStore` refuses a request because of the code's exchange or asset type (Stories 2 and 3). `reason` is the enum `UnsupportedReason` (`EXCHANGE`, `ASSET_TYPE`) in the same module. |
 | `RequestNotPermitted(cause)` | the `TradingItemStore` refuses a request because the API key may not request trading items (Stories 2 and 3). A subclass of `TradingItemStoreError`, so code that handles any store failure also handles this one. |
@@ -647,7 +647,7 @@ Tests mirror `src/` under `tests/market_database/…`.
   - `EodhdCode` normalisation, plus the well-formed and malformed examples
     from the requirements
   - `TradingItemsFile`: BOM, quotes, CRLF, blanks, duplicates, header
-    line, multi-column line, non-UTF-8, empty file, and 500 vs 501
+    line, multi-column line, non-UTF-8, empty file, and 1,000 vs 1,001
     distinct lines
   - `ImportSummary` merge and counts
   - `SubscribedTradingItem` identity
@@ -786,14 +786,14 @@ Tests mirror `src/` under `tests/market_database/…`.
       `TradingItemStore`'s specs and code, default settings).
   - **Once per code:** a Backfill takes about 3 calls to the external
     provider (splits, dividends, daily bars), so a full file takes about
-    1,500 of the 100,000 daily calls.
+    3,000 of the 100,000 daily calls.
   - **Every trading day per code:** live updates take about 7 calls (`US`)
-    or 9 (`ST`) at the hourly production cadence. 500 codes take about
-    3,500–4,500 calls a day for as long as they stay onboarded.
+    or 9 (`ST`) at the hourly production cadence. 1,000 codes take about
+    7,000–9,000 calls a day for as long as they stay onboarded.
   - The store defers Backfills to the next day when the day's quota runs
     low, so a large import delays price data but doesn't use up the quota.
   - The store's capacity check covers subscription rules, not single
-    requests, so nothing stops many large files from adding up. The 500
+    requests, so nothing stops many large files from adding up. The 1,000
     limit is per file. The store's console shows the projected daily cost.
 - [x] **Rate limiting during a large import: no extra code** (2026-12-17).
       The store allows 20 calls a second per client with bursts of 100, and
@@ -804,7 +804,7 @@ Tests mirror `src/` under `tests/market_database/…`.
 - [x] **The API key needs `trading_items:request`.** The user confirmed
       on 2026-12-17 that their key has it.
   - The tasks must still update `docs/installation.md`, which asks only
-    for `read` and `subscriptions:write`: the scope, the 500-code limit
+    for `read` and `subscriptions:write`: the scope, the 1,000-code limit
     and troubleshooting.
   - With a key that lacks the scope, adding codes that are already
     onboarded still works.
